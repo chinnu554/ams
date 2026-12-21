@@ -20,21 +20,29 @@ import { StudentCard } from "../components/StudentCard.js";
 import { ClassPickerModal } from "../components/ClassPickerModal.js";
 import { SubmissionModal } from "../components/SubmissionModal.js";
 import { EmptyState } from "../components/EmptyState.js";
+import {
+  createClassHeaderPressHandler,
+  getAssignedClassName,
+  getInitialClassName,
+  isTeacherClassLocked,
+} from "../utils/classAccess.js";
 
 const getTodayString = () => new Date().toISOString().slice(0, 10);
 
-const getDefaultClass = (user) => {
-  if (user?.assignedClass?.branch && user?.assignedClass?.year && user?.assignedClass?.section) {
-    return `${user.assignedClass.branch}_${user.assignedClass.year}_${user.assignedClass.section}`.replace(/\s+/g, "_");
-  }
-  return "CSE_1_A";
+const shiftDateString = (dateString, days) => {
+  const date = new Date(`${dateString}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
 };
 
 export const AttendanceScreen = () => {
-  const { token, user } = useAuth();
-  const { success, error } = useToast();
+  const { token, user, role } = useAuth();
+  const { success, error, info } = useToast();
 
-  const [selectedClass, setSelectedClass] = useState(() => getDefaultClass(user));
+  const isClassLocked = isTeacherClassLocked(user, role);
+  const assignedClass = getAssignedClassName(user);
+
+  const [selectedClass, setSelectedClass] = useState(() => getInitialClassName(user, role));
   const [selectedDate, setSelectedDate] = useState(getTodayString());
   const [students, setStudents] = useState([]);
   const [attendanceState, setAttendanceState] = useState({}); // { [studentId]: "P" | "A" }
@@ -51,10 +59,25 @@ export const AttendanceScreen = () => {
   const [submissionResult, setSubmissionResult] = useState(null);
   const [smsReport, setSmsReport] = useState(null);
 
+  // Sync locked class whenever user profile refreshes
+  useEffect(() => {
+    if (isClassLocked) {
+      setSelectedClass(assignedClass);
+      setShowClassModal(false);
+    }
+  }, [isClassLocked, assignedClass]);
+
   // Fetch register data for the selected class & date
   const fetchRegister = useCallback(
     async (isPullRefresh = false) => {
-      if (!token || !selectedClass) return;
+      if (!token) return;
+      if (!selectedClass) {
+        setStudents([]);
+        setAttendanceState({});
+        setIsLoading(false);
+        setIsRefreshing(false);
+        return;
+      }
       if (isPullRefresh) setIsRefreshing(true);
       else setIsLoading(true);
 
@@ -111,9 +134,17 @@ export const AttendanceScreen = () => {
     fetchRegister();
   }, [fetchRegister]);
 
+  const todayDate = getTodayString();
+  const minAllowedDate = shiftDateString(todayDate, -1);
+  const isToday = selectedDate === todayDate;
+  const isYesterday = selectedDate === minAllowedDate;
+  const isAtMinDate = selectedDate <= minAllowedDate;
+  const isAtMaxDate = selectedDate >= todayDate;
+  const isDateMarkable = selectedDate >= minAllowedDate && selectedDate <= todayDate;
+
   // Status toggle handler
   const handleToggleStatus = (studentId, newStatus) => {
-    if (isLocked) return;
+    if (isLocked || !isDateMarkable) return;
     setAttendanceState((prev) => ({
       ...prev,
       [studentId]: newStatus,
@@ -122,7 +153,7 @@ export const AttendanceScreen = () => {
 
   // Quick actions: Mark All Present / Absent / Invert
   const handleMarkAll = (status) => {
-    if (isLocked) return;
+    if (isLocked || !isDateMarkable) return;
     const nextState = {};
     students.forEach((st) => {
       nextState[st._id] = status;
@@ -131,7 +162,7 @@ export const AttendanceScreen = () => {
   };
 
   const handleInvert = () => {
-    if (isLocked) return;
+    if (isLocked || !isDateMarkable) return;
     const nextState = {};
     students.forEach((st) => {
       nextState[st._id] = (attendanceState[st._id] || "P") === "P" ? "A" : "P";
@@ -139,16 +170,28 @@ export const AttendanceScreen = () => {
     setAttendanceState(nextState);
   };
 
-  // Date step helpers
+  // Date step helpers: allow marking only today and 1 day prior (yesterday)
   const handleStepDate = (days) => {
-    const current = new Date(`${selectedDate}T00:00:00Z`);
-    current.setUTCDate(current.getUTCDate() + days);
-    setSelectedDate(current.toISOString().slice(0, 10));
+    const nextDate = shiftDateString(selectedDate, days);
+    if (nextDate < minAllowedDate || nextDate > todayDate) {
+      return;
+    }
+    setSelectedDate(nextDate);
   };
 
   // Submit attendance to backend and dispatch automatic SmsManager alerts
   const handleConfirmSubmit = async () => {
     if (!token || !selectedClass) return;
+    if (isClassLocked && (!assignedClass || selectedClass !== assignedClass)) {
+      error("Your account is locked to your assigned class.");
+      setShowConfirmModal(false);
+      return;
+    }
+    if (!isDateMarkable) {
+      error("Attendance can only be marked for today or yesterday.");
+      setShowConfirmModal(false);
+      return;
+    }
     setIsSubmitting(true);
 
     const entries = students.map((st) => ({
@@ -206,45 +249,80 @@ export const AttendanceScreen = () => {
   const absentCount = students.filter((st) => attendanceState[st._id] === "A").length;
   const attendanceRate = totalCount ? Math.round((presentCount / totalCount) * 100) : 0;
 
-  const isToday = selectedDate === getTodayString();
-
   return (
     <View style={styles.container}>
       <Header
         title="Attendance Register"
         subtitle={`Marking session • ${selectedDate}`}
-        selectedClass={selectedClass}
-        onClassPress={() => setShowClassModal(true)}
+        selectedClass={selectedClass || "No Class"}
+        isClassLocked={isClassLocked}
+        onClassPress={createClassHeaderPressHandler({
+          isClassLocked,
+          assignedClass,
+          info,
+          onOpenPicker: () => setShowClassModal(true),
+        })}
       />
 
       {/* Date Navigation Bar */}
       <View style={styles.dateBar}>
         <TouchableOpacity
-          style={styles.dateNavBtn}
+          style={[styles.dateNavBtn, isAtMinDate && styles.dateNavBtnDisabled]}
           onPress={() => handleStepDate(-1)}
+          disabled={isAtMinDate}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >
-          <Ionicons name="chevron-back" size={18} color={theme.colors.textPrimary} />
+          <Ionicons
+            name="chevron-back"
+            size={18}
+            color={isAtMinDate ? theme.colors.textMuted : theme.colors.textPrimary}
+          />
         </TouchableOpacity>
 
         <View style={styles.dateCenter}>
           <Ionicons name="calendar-outline" size={16} color={theme.colors.primaryLight} />
           <Text style={styles.dateText}>{selectedDate}</Text>
           {isToday && <View style={styles.todayPill}><Text style={styles.todayPillText}>TODAY</Text></View>}
+          {isYesterday && (
+            <View style={styles.yesterdayPill}>
+              <Text style={styles.yesterdayPillText}>YESTERDAY</Text>
+            </View>
+          )}
         </View>
 
         <TouchableOpacity
-          style={[styles.dateNavBtn, isToday && styles.dateNavBtnDisabled]}
+          style={[styles.dateNavBtn, isAtMaxDate && styles.dateNavBtnDisabled]}
           onPress={() => handleStepDate(1)}
+          disabled={isAtMaxDate}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >
           <Ionicons
             name="chevron-forward"
             size={18}
-            color={isToday ? theme.colors.textMuted : theme.colors.textPrimary}
+            color={isAtMaxDate ? theme.colors.textMuted : theme.colors.textPrimary}
           />
         </TouchableOpacity>
       </View>
+
+      {/* Out-of-window Date Banner */}
+      {!isLocked && !isDateMarkable && (
+        <View style={styles.lockedBanner}>
+          <Ionicons name="time-outline" size={18} color={theme.colors.warning} />
+          <View style={styles.lockedTextWrap}>
+            <Text style={styles.lockedTitle}>Marking Window Closed</Text>
+            <Text style={styles.lockedSubtitle}>
+              Attendance can only be marked for today or yesterday.
+            </Text>
+          </View>
+          <TouchableOpacity
+            style={styles.resetDateBtn}
+            onPress={() => setSelectedDate(todayDate)}
+            activeOpacity={0.75}
+          >
+            <Text style={styles.resetDateBtnText}>Today</Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
       {/* Locked Register Banner */}
       {isLocked && (
@@ -304,7 +382,7 @@ export const AttendanceScreen = () => {
           ) : null}
         </View>
 
-        {!isLocked && (
+        {!isLocked && isDateMarkable && (
           <View style={styles.quickActionRow}>
             <TouchableOpacity
               style={[styles.quickBtn, styles.quickBtnPresent]}
@@ -360,15 +438,23 @@ export const AttendanceScreen = () => {
               student={item}
               status={attendanceState[item._id] || "P"}
               onToggleStatus={handleToggleStatus}
-              isLocked={isLocked}
+              isLocked={isLocked || !isDateMarkable}
             />
           )}
           ListEmptyComponent={
             <EmptyState
               icon="people-outline"
-              title={searchQuery ? "No Students Match Search" : "No Students Found"}
+              title={
+                isClassLocked && !assignedClass
+                  ? "No Class Assigned"
+                  : searchQuery
+                  ? "No Students Match Search"
+                  : "No Students Found"
+              }
               message={
-                searchQuery
+                isClassLocked && !assignedClass
+                  ? "Your teacher account does not have an assigned class yet. Please contact your administrator."
+                  : searchQuery
                   ? `No students found matching "${searchQuery}".`
                   : `No students enrolled in class ${selectedClass}. Use the Students tab to add students.`
               }
@@ -380,7 +466,7 @@ export const AttendanceScreen = () => {
       )}
 
       {/* Bottom Floating Submit Button */}
-      {!isLocked && totalCount > 0 && (
+      {!isLocked && isDateMarkable && totalCount > 0 && (
         <View style={styles.bottomBar}>
           <TouchableOpacity
             style={styles.submitBtn}
@@ -403,13 +489,15 @@ export const AttendanceScreen = () => {
         </View>
       )}
 
-      {/* Class Selection Modal */}
-      <ClassPickerModal
-        visible={showClassModal}
-        currentClass={selectedClass}
-        onSelectClass={setSelectedClass}
-        onClose={() => setShowClassModal(false)}
-      />
+      {/* Class Selection Modal (disabled when teacher class is locked) */}
+      {!isClassLocked && (
+        <ClassPickerModal
+          visible={showClassModal}
+          currentClass={selectedClass}
+          onSelectClass={setSelectedClass}
+          onClose={() => setShowClassModal(false)}
+        />
+      )}
 
       {/* Submission Confirmation / Result Modal */}
       <SubmissionModal
@@ -481,6 +569,30 @@ const styles = StyleSheet.create({
     fontSize: 9,
     fontWeight: "800",
     color: theme.colors.primaryLight,
+  },
+  yesterdayPill: {
+    backgroundColor: theme.colors.warningBg,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: theme.borderRadius.full,
+    borderWidth: 1,
+    borderColor: theme.colors.warning,
+  },
+  yesterdayPillText: {
+    fontSize: 9,
+    fontWeight: "800",
+    color: theme.colors.warning,
+  },
+  resetDateBtn: {
+    backgroundColor: theme.colors.primary,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: theme.borderRadius.sm,
+  },
+  resetDateBtnText: {
+    fontSize: 11,
+    fontWeight: "800",
+    color: theme.colors.white,
   },
   lockedBanner: {
     flexDirection: "row",

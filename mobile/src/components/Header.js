@@ -6,7 +6,7 @@ import { useAuth } from "../context/AuthContext.js";
 
 const COLLEGE_LOGO = require("../assets/GKCE-LOGO.webp");
 
-export const Header = ({ title, subtitle, rightAction, onClassPress, selectedClass }) => {
+export const Header = ({ title, subtitle, rightAction, onClassPress, selectedClass, isClassLocked = false }) => {
   const { user, role } = useAuth();
 
   const getRoleBadge = () => {
@@ -51,11 +51,22 @@ export const Header = ({ title, subtitle, rightAction, onClassPress, selectedCla
             {subtitle && <Text style={styles.pageSubtitle}>{subtitle}</Text>}
           </View>
 
-          {selectedClass && onClassPress && (
-            <TouchableOpacity style={styles.classChip} onPress={onClassPress} activeOpacity={0.7}>
-              <Ionicons name="cube-outline" size={15} color={theme.colors.primaryLight} />
+          {selectedClass && (onClassPress || isClassLocked) && (
+            <TouchableOpacity
+              style={[styles.classChip, isClassLocked && styles.classChipLocked]}
+              onPress={onClassPress}
+              disabled={!onClassPress}
+              activeOpacity={onClassPress ? 0.7 : 1}
+            >
+              <Ionicons
+                name={isClassLocked ? "lock-closed" : "cube-outline"}
+                size={14}
+                color={isClassLocked ? theme.colors.warning : theme.colors.primaryLight}
+              />
               <Text style={styles.classChipText}>{selectedClass}</Text>
-              <Ionicons name="chevron-down" size={14} color={theme.colors.textSecondary} />
+              {!isClassLocked && (
+                <Ionicons name="chevron-down" size={14} color={theme.colors.textSecondary} />
+              )}
             </TouchableOpacity>
           )}
         </View>
@@ -157,6 +168,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: theme.colors.border,
     gap: 6,
+  },
+  classChipLocked: {
+    borderColor: "rgba(245, 158, 11, 0.45)",
+    backgroundColor: "rgba(245, 158, 11, 0.1)",
   },
   classChipText: {
     color: theme.colors.textPrimary,

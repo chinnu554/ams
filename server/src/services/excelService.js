@@ -607,3 +607,54 @@ export const getMonthlySheetBuffer = async (sheetTitle, { className, date } = {}
     return downloadWorkbook.xlsx.writeBuffer();
   });
 };
+
+/**
+ * Builds a multi-sheet (or single-sheet) Excel workbook buffer for a department or set of classes.
+ */
+export const getDepartmentExcelBuffer = async ({ department = "ALL", className, date }) => {
+  const targetDate = date || new Date().toISOString().slice(0, 10);
+  if (className) {
+    const dateMeta = getMonthMeta(targetDate);
+    const computedTitle = `${className}_${dateMeta.monthName}_${dateMeta.year}`.slice(0, 31);
+    return getMonthlySheetBuffer(computedTitle, { className, date: targetDate });
+  }
+
+  const studentFilter = { isActive: true };
+  if (department && department !== "ALL") {
+    studentFilter.className = new RegExp(`^${department}_`, "i");
+  }
+
+  const classNames = (await Student.distinct("className", studentFilter)).sort();
+  if (!classNames.length) return null;
+
+  for (const cName of classNames) {
+    await ensureWorksheetSynced({ className: cName, date: targetDate });
+  }
+
+  return withWorkbookLock(async () => {
+    const sourceWorkbook = await loadWorkbook();
+    const dateMeta = getMonthMeta(targetDate);
+
+    const downloadWorkbook = new ExcelJS.Workbook();
+    downloadWorkbook.creator = "Gokula Krishna College of Engineering (GKCE)";
+    downloadWorkbook.lastModifiedBy = "GKCE Attendance Management System";
+    downloadWorkbook.created = new Date();
+    downloadWorkbook.modified = new Date();
+
+    for (const cName of classNames) {
+      const sheetTitle = `${cName}_${dateMeta.monthName}_${dateMeta.year}`.slice(0, 31);
+      const source = sourceWorkbook.getWorksheet(sheetTitle);
+      const existingEntries = extractExistingEntries(source);
+      const students = await Student.find({ className: cName, isActive: true }).sort({ rollNo: 1 });
+      const targetSheet = downloadWorkbook.addWorksheet(sheetTitle);
+      buildFullWorksheet(targetSheet, {
+        className: cName,
+        dateString: targetDate,
+        students,
+        existingEntries,
+      });
+    }
+
+    return downloadWorkbook.xlsx.writeBuffer();
+  });
+};

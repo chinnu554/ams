@@ -1,54 +1,21 @@
-import React, { useState } from "react";
+import React from "react";
 import {
   View,
   Text,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  TextInput,
   Alert,
-  ActivityIndicator,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { theme } from "../config/theme.js";
 import { useAuth } from "../context/AuthContext.js";
 import { useToast } from "../context/ToastContext.js";
 import { Header } from "../components/Header.js";
-import { api } from "../services/api.js";
 
 export const SettingsScreen = () => {
-  const { user, role, serverUrl, updateServerUrl, logout, refreshUser } = useAuth();
-  const { success, error, info } = useToast();
-
-  const [customUrl, setCustomUrl] = useState(serverUrl || "http://10.0.2.2:3000");
-  const [isTesting, setIsTesting] = useState(false);
-  const [pingResult, setPingResult] = useState(null);
-
-  const handleTestPing = async () => {
-    setIsTesting(true);
-    setPingResult(null);
-    try {
-      const res = await api.checkHealth(customUrl);
-      if (res.success) {
-        setPingResult({ ok: true, latency: res.latency });
-        success(`Server responded in ${res.latency}ms`);
-      } else {
-        setPingResult({ ok: false, error: res.error });
-        error(`Ping failed: ${res.error}`);
-      }
-    } finally {
-      setIsTesting(false);
-    }
-  };
-
-  const handleSaveUrl = async () => {
-    try {
-      await updateServerUrl(customUrl);
-      success("Server endpoint updated successfully");
-    } catch (err) {
-      error("Failed to update server URL");
-    }
-  };
+  const { user, role, serverUrl, logout } = useAuth();
+  const { info } = useToast();
 
   const handleLogoutConfirm = () => {
     Alert.alert("Sign Out", "Are you sure you want to sign out of GKCE AMS?", [
@@ -125,88 +92,13 @@ export const SettingsScreen = () => {
           </View>
         )}
 
-        {/* Server Endpoint Config Card */}
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>API Server Endpoint</Text>
-          <Text style={styles.cardSubtitle}>
-            Backend Express URL. For physical devices, enter your computer's LAN IP.
-          </Text>
-
-          <TextInput
-            style={styles.input}
-            value={customUrl}
-            onChangeText={setCustomUrl}
-            placeholder="http://10.0.2.2:3000"
-            placeholderTextColor={theme.colors.textMuted}
-            autoCapitalize="none"
-            autoCorrect={false}
-          />
-
-          {/* Quick Presets */}
-          <View style={styles.presetRow}>
-            <TouchableOpacity
-              style={styles.presetChip}
-              onPress={() => setCustomUrl("http://10.0.2.2:3000")}
-            >
-              <Text style={styles.presetText}>Android (10.0.2.2)</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.presetChip}
-              onPress={() => setCustomUrl("http://localhost:3000")}
-            >
-              <Text style={styles.presetText}>Localhost</Text>
-            </TouchableOpacity>
-          </View>
-
-          {pingResult && (
-            <View
-              style={[
-                styles.pingBox,
-                pingResult.ok ? styles.pingSuccess : styles.pingFail,
-              ]}
-            >
-              <Ionicons
-                name={pingResult.ok ? "checkmark-circle" : "close-circle"}
-                size={16}
-                color={pingResult.ok ? theme.colors.present : theme.colors.absent}
-              />
-              <Text
-                style={[
-                  styles.pingText,
-                  { color: pingResult.ok ? theme.colors.present : theme.colors.absent },
-                ]}
-              >
-                {pingResult.ok ? `Online • ${pingResult.latency}ms latency` : `Offline • ${pingResult.error}`}
-              </Text>
-            </View>
-          )}
-
-          <View style={styles.btnRow}>
-            <TouchableOpacity
-              style={styles.testBtn}
-              onPress={handleTestPing}
-              disabled={isTesting}
-            >
-              {isTesting ? (
-                <ActivityIndicator size="small" color={theme.colors.primaryLight} />
-              ) : (
-                <>
-                  <Ionicons name="flash-outline" size={16} color={theme.colors.primaryLight} />
-                  <Text style={styles.testBtnText}>Test Ping</Text>
-                </>
-              )}
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.saveBtn} onPress={handleSaveUrl}>
-              <Ionicons name="save-outline" size={16} color={theme.colors.white} />
-              <Text style={styles.saveBtnText}>Save URL</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
         {/* System & Features Info */}
         <View style={styles.card}>
           <Text style={styles.cardTitle}>System Information</Text>
+          <View style={styles.infoRow}>
+            <Text style={styles.infoLabel}>Backend Server</Text>
+            <Text style={styles.infoValue}>{serverUrl}</Text>
+          </View>
           <View style={styles.infoRow}>
             <Text style={styles.infoLabel}>App Version</Text>
             <Text style={styles.infoValue}>1.0.0 (Production Release)</Text>
@@ -339,89 +231,6 @@ const styles = StyleSheet.create({
     color: theme.colors.textMuted,
     fontWeight: "700",
     marginTop: 2,
-  },
-  input: {
-    backgroundColor: theme.colors.navy,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.borderRadius.sm,
-    padding: 12,
-    color: theme.colors.textPrimary,
-    fontSize: theme.typography.sm,
-    fontWeight: "600",
-  },
-  presetRow: {
-    flexDirection: "row",
-    gap: 8,
-    marginTop: 8,
-  },
-  presetChip: {
-    flex: 1,
-    backgroundColor: theme.colors.surface,
-    paddingVertical: 7,
-    borderRadius: 6,
-    alignItems: "center",
-  },
-  presetText: {
-    fontSize: 10,
-    color: theme.colors.textSecondary,
-    fontWeight: "700",
-  },
-  pingBox: {
-    flexDirection: "row",
-    alignItems: "center",
-    padding: 10,
-    borderRadius: 6,
-    marginTop: 10,
-    gap: 8,
-  },
-  pingSuccess: {
-    backgroundColor: theme.colors.presentBg,
-  },
-  pingFail: {
-    backgroundColor: theme.colors.absentBg,
-  },
-  pingText: {
-    fontSize: theme.typography.xs,
-    fontWeight: "700",
-    flex: 1,
-  },
-  btnRow: {
-    flexDirection: "row",
-    gap: 10,
-    marginTop: 14,
-  },
-  testBtn: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: theme.colors.surface,
-    paddingVertical: 12,
-    borderRadius: theme.borderRadius.sm,
-    gap: 6,
-    borderWidth: 1,
-    borderColor: theme.colors.primaryLight,
-  },
-  testBtnText: {
-    color: theme.colors.primaryLight,
-    fontSize: theme.typography.sm,
-    fontWeight: "700",
-  },
-  saveBtn: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: theme.colors.primary,
-    paddingVertical: 12,
-    borderRadius: theme.borderRadius.sm,
-    gap: 6,
-  },
-  saveBtnText: {
-    color: theme.colors.white,
-    fontSize: theme.typography.sm,
-    fontWeight: "800",
   },
   infoRow: {
     flexDirection: "row",

@@ -18,30 +18,45 @@ import { api, getApiBaseUrl } from "../services/api.js";
 import { Header } from "../components/Header.js";
 import { ClassPickerModal } from "../components/ClassPickerModal.js";
 import { EmptyState } from "../components/EmptyState.js";
+import {
+  createClassHeaderPressHandler,
+  getAssignedClassName,
+  getInitialClassName,
+  isTeacherClassLocked,
+} from "../utils/classAccess.js";
 
 const getTodayString = () => new Date().toISOString().slice(0, 10);
 
-const getDefaultClass = (user) => {
-  if (user?.assignedClass?.branch && user?.assignedClass?.year && user?.assignedClass?.section) {
-    return `${user.assignedClass.branch}_${user.assignedClass.year}_${user.assignedClass.section}`.replace(/\s+/g, "_");
-  }
-  return "CSE_1_A";
-};
-
 export const ReportsScreen = () => {
-  const { token, user } = useAuth();
+  const { token, user, role } = useAuth();
   const { info } = useToast();
 
-  const [selectedClass, setSelectedClass] = useState(() => getDefaultClass(user));
+  const isClassLocked = isTeacherClassLocked(user, role);
+  const assignedClass = getAssignedClassName(user);
+
+  const [selectedClass, setSelectedClass] = useState(() => getInitialClassName(user, role));
   const [selectedDate, setSelectedDate] = useState(getTodayString());
   const [sheetData, setSheetData] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [showClassModal, setShowClassModal] = useState(false);
 
+  useEffect(() => {
+    if (isClassLocked) {
+      setSelectedClass(assignedClass);
+      setShowClassModal(false);
+    }
+  }, [isClassLocked, assignedClass]);
+
   const fetchSheetData = useCallback(
     async (isPullRefresh = false) => {
-      if (!token || !selectedClass || !selectedDate) return;
+      if (!token || !selectedDate) return;
+      if (!selectedClass) {
+        setSheetData(null);
+        setIsLoading(false);
+        setIsRefreshing(false);
+        return;
+      }
       if (isPullRefresh) setIsRefreshing(true);
       else setIsLoading(true);
 
@@ -69,6 +84,10 @@ export const ReportsScreen = () => {
   }, [fetchSheetData]);
 
   const handleDownloadExcel = () => {
+    if (!selectedClass) {
+      info("No class is assigned to your account.");
+      return;
+    }
     const baseUrl = getApiBaseUrl();
     const url = `${baseUrl}/api/attendance/download?className=${selectedClass}&date=${selectedDate}&token=${token}`;
     Linking.openURL(url).catch(() => {
@@ -78,6 +97,10 @@ export const ReportsScreen = () => {
   };
 
   const handleDownloadCSV = () => {
+    if (!selectedClass) {
+      info("No class is assigned to your account.");
+      return;
+    }
     const baseUrl = getApiBaseUrl();
     const url = `${baseUrl}/api/admin/reports/download?className=${selectedClass}&token=${token}`;
     Linking.openURL(url).catch(() => {
@@ -94,9 +117,15 @@ export const ReportsScreen = () => {
     <View style={styles.container}>
       <Header
         title="Attendance Registers"
-        subtitle={`GKCE Official Registers • ${selectedClass}`}
-        selectedClass={selectedClass}
-        onClassPress={() => setShowClassModal(true)}
+        subtitle={`GKCE Official Registers • ${selectedClass || "No Class"}`}
+        selectedClass={selectedClass || "No Class"}
+        isClassLocked={isClassLocked}
+        onClassPress={createClassHeaderPressHandler({
+          isClassLocked,
+          assignedClass,
+          info,
+          onOpenPicker: () => setShowClassModal(true),
+        })}
       />
 
       <ScrollView
@@ -330,12 +359,14 @@ export const ReportsScreen = () => {
       </ScrollView>
 
       {/* Class Selector Modal */}
-      <ClassPickerModal
-        visible={showClassModal}
-        currentClass={selectedClass}
-        onSelectClass={setSelectedClass}
-        onClose={() => setShowClassModal(false)}
-      />
+      {!isClassLocked && (
+        <ClassPickerModal
+          visible={showClassModal}
+          currentClass={selectedClass}
+          onSelectClass={setSelectedClass}
+          onClose={() => setShowClassModal(false)}
+        />
+      )}
     </View>
   );
 };

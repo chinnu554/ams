@@ -1,24 +1,19 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
-import { api, setApiBaseUrl } from "../services/api.js";
-import { loadSession, saveSession, clearSession, loadServerUrl, saveServerUrl } from "../services/session.js";
+import { api } from "../services/api.js";
+import { loadSession, saveSession, clearSession, loadServerUrl, DEFAULT_API_URL } from "../services/session.js";
 
 const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(null);
-  const [serverUrl, setServerUrlState] = useState("");
   const [isLoading, setIsLoading] = useState(true);
 
   // Initialize session on startup
   useEffect(() => {
     const init = async () => {
       try {
-        const storedUrl = await loadServerUrl();
-        if (storedUrl) {
-          setServerUrlState(storedUrl);
-          setApiBaseUrl(storedUrl);
-        }
+        await loadServerUrl();
 
         const session = await loadSession();
         if (session && session.token) {
@@ -77,13 +72,6 @@ export const AuthProvider = ({ children }) => {
     }
   }, []);
 
-  const updateServerUrl = useCallback(async (newUrl) => {
-    const saved = await saveServerUrl(newUrl);
-    setServerUrlState(saved);
-    setApiBaseUrl(saved);
-    return saved;
-  }, []);
-
   const refreshUser = useCallback(async () => {
     if (!token) return;
     try {
@@ -102,13 +90,12 @@ export const AuthProvider = ({ children }) => {
       value={{
         user,
         token,
-        serverUrl,
+        serverUrl: DEFAULT_API_URL,
         isLoading,
         isAuthenticated: Boolean(token && user),
         role: user?.role || "teacher",
         login,
         logout,
-        updateServerUrl,
         refreshUser,
       }}
     >

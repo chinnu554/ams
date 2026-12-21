@@ -6,11 +6,12 @@ import { theme } from "../config/theme.js";
 export const AttendanceCard = ({ attendance = {} }) => {
   const { t, isTelugu } = useLanguage();
 
+  const totalClasses = attendance.totalClasses || 0;
+  const hasRecords = totalClasses > 0 && attendance.standing !== "NO_DATA";
   const percentage =
-    attendance.percentage !== undefined ? attendance.percentage : 100;
-  const isEligible = percentage >= 75;
-  const isShortage = percentage >= 65 && percentage < 75;
-  const isCritical = percentage < 65;
+    attendance.percentage !== undefined ? attendance.percentage : 0;
+  const isShortage = hasRecords && percentage >= 65 && percentage < 75;
+  const isCritical = hasRecords && percentage < 65;
 
   let accentColor = theme.colors.success;
   let bgAccent = theme.colors.successBg;
@@ -18,7 +19,13 @@ export const AttendanceCard = ({ attendance = {} }) => {
   let standingTitle = t("standingGood");
   let standingDesc = t("statusGoodMessage");
 
-  if (isShortage) {
+  if (!hasRecords) {
+    accentColor = theme.colors.info;
+    bgAccent = theme.colors.infoBg;
+    borderAccent = theme.colors.info;
+    standingTitle = t("standingNoData");
+    standingDesc = t("statusNoDataMessage");
+  } else if (isShortage) {
     accentColor = theme.colors.warning;
     bgAccent = theme.colors.warningBg;
     borderAccent = theme.colors.warningBorder;
@@ -57,7 +64,7 @@ export const AttendanceCard = ({ attendance = {} }) => {
       <View style={styles.gaugeRow}>
         <View style={[styles.circleOuter, { borderColor: accentColor }]}>
           <Text style={[styles.percentageText, { color: accentColor }]}>
-            {percentage}%
+            {hasRecords ? `${percentage}%` : "0%"}
           </Text>
           <Text style={styles.percentageLabel}>
             {isTelugu ? "హాజరు" : "Attendance"}
@@ -66,7 +73,13 @@ export const AttendanceCard = ({ attendance = {} }) => {
 
         <View style={styles.explanationBox}>
           <Text style={styles.explanationText}>{standingDesc}</Text>
-          {percentage >= 75 ? (
+          {!hasRecords ? (
+            <View style={styles.noDataTag}>
+              <Text style={styles.noDataTagText}>
+                {isTelugu ? "⏳ హాజరు నమోదు కోసం వేచి ఉంది" : "⏳ Waiting for attendance records"}
+              </Text>
+            </View>
+          ) : percentage >= 75 ? (
             <View style={styles.safeTag}>
               <Text style={styles.safeTagText}>
                 {isTelugu ? "👍 యూనివర్సిటీ నిబంధనల ప్రకారం సురక్షితం" : "👍 University Exam Eligible"}
@@ -207,6 +220,18 @@ const styles = StyleSheet.create({
   },
   warningTagText: {
     color: theme.colors.warningText,
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  noDataTag: {
+    backgroundColor: theme.colors.infoBg,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: theme.borderRadius.sm,
+    alignSelf: "flex-start",
+  },
+  noDataTagText: {
+    color: theme.colors.info,
     fontSize: 11,
     fontWeight: "700",
   },

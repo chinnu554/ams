@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "31895254458",
+    "project_id": "attendance-monitoring-sy-afaef",
+    "storage_bucket": "attendance-monitoring-sy-afaef.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:31895254458:android:86d0ebc59394db209f9983",
+        "android_client_info": {
+          "package_name": "com.college.attendancemanagement.parent"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDg6WGlCyo-b771aBLqQmRGK3MBj7uQPrM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

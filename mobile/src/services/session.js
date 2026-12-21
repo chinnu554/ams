@@ -1,9 +1,9 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const SESSION_KEY = "attendance-management-session";
-const SERVER_URL_KEY = "attendance-management-server-url";
+const LEGACY_SERVER_URL_KEY = "attendance-management-server-url";
 
-export const DEFAULT_API_URL = process.env.EXPO_PUBLIC_API_URL || "http://10.0.2.2:3000";
+export const DEFAULT_API_URL = "https://ams.gkce-cse.in";
 
 export const loadSession = async () => {
   try {
@@ -33,20 +33,9 @@ export const clearSession = async () => {
 
 export const loadServerUrl = async () => {
   try {
-    const value = await AsyncStorage.getItem(SERVER_URL_KEY);
-    return value || DEFAULT_API_URL;
-  } catch (error) {
-    return DEFAULT_API_URL;
+    await AsyncStorage.removeItem(LEGACY_SERVER_URL_KEY);
+  } catch {
+    // ignore cleanup error
   }
-};
-
-export const saveServerUrl = async (url) => {
-  try {
-    const cleaned = (url || "").trim().replace(/\/+$/, "");
-    await AsyncStorage.setItem(SERVER_URL_KEY, cleaned);
-    return cleaned;
-  } catch (error) {
-    console.warn("Failed to save server URL:", error);
-    return url;
-  }
+  return DEFAULT_API_URL;
 };

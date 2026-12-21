@@ -13,6 +13,7 @@
     },
     "android": {
       "package": "com.college.attendancemanagement.parent",
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#090e17"
@@ -20,7 +21,9 @@
       "usesCleartextTraffic": true,
       "permissions": [
         "android.permission.INTERNET",
+        "android.permission.POST_NOTIFICATIONS",
         "android.permission.READ_PHONE_STATE",
+        "android.permission.READ_PHONE_NUMBERS",
         "android.permission.CALL_PHONE"
       ]
     },
@@ -29,6 +32,8 @@
     },
     "plugins": [
       "expo-status-bar",
+      "expo-notifications",
+      "./plugins/withSimVerification",
       [
         "expo-build-properties",
         {

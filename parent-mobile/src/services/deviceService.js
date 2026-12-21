@@ -1,12 +1,13 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Platform } from "react-native";
+import { NativeModules, Platform } from "react-native";
 
+const { SimVerification } = NativeModules;
 const STORAGE_KEY_HWID = "@gkce_parent_device_hwid";
 const STORAGE_KEY_MODEL = "@gkce_parent_device_model";
 const STORAGE_KEY_SIM_MODE = "@gkce_parent_sim_mode"; // "normal" | "student_attack"
 
 /**
- * Generate a unique hardware signature
+ * Generate a unique fallback hardware signature when native ANDROID_ID is unavailable (e.g. Expo Go)
  */
 const generateHardwareId = () => {
   const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
@@ -29,6 +30,15 @@ export const getDeviceId = async () => {
       return "DEV_STUDENT_UNAUTHORIZED_DEVICE_X99";
     }
 
+    if (Platform.OS === "android" && SimVerification?.getDeviceHardwareId) {
+      const androidId = await SimVerification.getDeviceHardwareId();
+      if (androidId && String(androidId).trim()) {
+        const hwId = `HW_AND_${String(androidId).trim().toUpperCase()}`;
+        await AsyncStorage.setItem(STORAGE_KEY_HWID, hwId);
+        return hwId;
+      }
+    }
+
     let deviceId = await AsyncStorage.getItem(STORAGE_KEY_HWID);
     if (!deviceId) {
       deviceId = generateHardwareId();
@@ -42,13 +52,20 @@ export const getDeviceId = async () => {
 };
 
 /**
- * Returns the device model name (e.g. "Parent Android Phone")
+ * Returns the device model name (e.g. "Samsung SM-A546E (Android)")
  */
 export const getDeviceModel = async () => {
   try {
     const simMode = await AsyncStorage.getItem(STORAGE_KEY_SIM_MODE);
     if (simMode === "student_attack") {
       return "Student Device (Unauthorized)";
+    }
+
+    const brand = Platform.constants?.Brand || Platform.constants?.Manufacturer || "";
+    const modelName = Platform.constants?.Model || "";
+    if (brand || modelName) {
+      const label = `${brand} ${modelName}`.trim();
+      return `${label} (${Platform.OS === "android" ? "Android" : "iOS"})`;
     }
 
     let model = await AsyncStorage.getItem(STORAGE_KEY_MODEL);

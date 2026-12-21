@@ -1,138 +1,217 @@
+import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import Student from "../models/Student.js";
 import AttendanceSubmission from "../models/AttendanceSubmission.js";
+import NotificationLog from "../models/NotificationLog.js";
 import Teacher from "../models/Teacher.js";
 import Hod from "../models/Hod.js";
 import { env } from "../config/env.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 
 const cleanPhoneNumber = (phone = "") => String(phone).replace(/[^0-9+]/g, "").trim();
+const lastTenDigits = (phone = "") => cleanPhoneNumber(phone).replace(/\D/g, "").slice(-10);
+const escapeRegex = (val = "") => String(val).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
- * 1. Direct Parent Login (Username / Roll No + Mobile No + Password)
+ * Step 1: Verify Roll No exists and Parent Mobile Number matches that Roll No.
+ */
+const resolveVerifiedRollAndPhone = async ({ rollNo, phone }) => {
+  const trimmedRoll = String(rollNo || "").trim();
+  const phoneDigits = lastTenDigits(phone);
+
+  if (!trimmedRoll) {
+    const error = new Error("Student Roll Number is required");
+    error.statusCode = 400;
+    error.errorCode = "ROLL_REQUIRED";
+    throw error;
+  }
+
+  if (phoneDigits.length !== 10) {
+    const error = new Error("Valid 10-digit parent mobile number is required");
+    error.statusCode = 400;
+    error.errorCode = "INVALID_PHONE";
+    throw error;
+  }
+
+  const student = await Student.findOne({
+    rollNo: new RegExp(`^${escapeRegex(trimmedRoll)}$`, "i"),
+    isActive: true,
+  });
+
+  if (!student) {
+    const error = new Error(`No student record found with Roll Number "${trimmedRoll}".`);
+    error.statusCode = 404;
+    error.errorCode = "STUDENT_NOT_FOUND";
+    throw error;
+  }
+
+  const studentPhoneDigits = lastTenDigits(student.parentPhone);
+  if (!studentPhoneDigits || studentPhoneDigits !== phoneDigits) {
+    const error = new Error(
+      "Roll Number and registered parent mobile number do not match college records.",
+    );
+    error.statusCode = 403;
+    error.errorCode = "ROLL_PHONE_MISMATCH";
+    throw error;
+  }
+
+  const siblings = await Student.find({
+    parentPhone: new RegExp(`${escapeRegex(phoneDigits)}$`),
+    isActive: true,
+  }).sort({ rollNo: 1 });
+
+  const students = siblings.some((s) => String(s._id) === String(student._id))
+    ? siblings
+    : [student];
+
+  return { primaryStudent: student, students, phoneDigits, cleanPhone: cleanPhoneNumber(phone) };
+};
+
+/**
+ * Verifies SIM presence and phone number match (when native SIM check is provided).
+ */
+const enforceSimSecurity = ({ phoneDigits, simCheck }) => {
+  if (!simCheck || typeof simCheck !== "object") {
+    return;
+  }
+
+  if (simCheck.permissionDenied) {
+    const error = new Error(
+      "Phone state permission is required to verify that your registered SIM card is present in this device.",
+    );
+    error.statusCode = 403;
+    error.errorCode = "SIM_PERMISSION_REQUIRED";
+    throw error;
+  }
+
+  if (simCheck.supported) {
+    if (!simCheck.hasSimCard) {
+      const error = new Error(
+        "No active SIM card detected in this mobile device. Please sign in using the parent's phone with the registered SIM.",
+      );
+      error.statusCode = 403;
+      error.errorCode = "NO_SIM_CARD";
+      throw error;
+    }
+
+    const readableSimDigits = (Array.isArray(simCheck.simNumbers) ? simCheck.simNumbers : [])
+      .map((n) => lastTenDigits(n))
+      .filter((d) => d.length === 10);
+
+    if (readableSimDigits.length > 0 && !readableSimDigits.includes(phoneDigits)) {
+      const error = new Error(
+        "The registered parent mobile number is not present on any SIM card in this phone.",
+      );
+      error.statusCode = 403;
+      error.errorCode = "SIM_NUMBER_MISMATCH";
+      throw error;
+    }
+  }
+};
+
+/**
+ * 0. Step-1 Pre-Login Check: Verify Roll No + Parent Phone + SIM before Password
+ * POST /api/parent/auth/verify-identity
+ */
+export const verifyParentIdentity = asyncHandler(async (req, res) => {
+  const rollNo = req.body?.username || req.body?.rollNo || "";
+  const phone = req.body?.phone || "";
+  const simCheck = req.body?.simCheck || null;
+
+  const { primaryStudent, phoneDigits } = await resolveVerifiedRollAndPhone({
+    rollNo,
+    phone,
+  });
+
+  enforceSimSecurity({ phoneDigits, simCheck });
+
+  const readableSimDigits = (Array.isArray(simCheck?.simNumbers) ? simCheck.simNumbers : [])
+    .map((n) => lastTenDigits(n))
+    .filter((d) => d.length === 10);
+
+  res.json({
+    success: true,
+    verified: true,
+    student: {
+      id: primaryStudent._id,
+      name: primaryStudent.name,
+      rollNo: primaryStudent.rollNo,
+      className: primaryStudent.className,
+    },
+    simStatus: {
+      checked: Boolean(simCheck?.supported),
+      numberMatchedOnSim:
+        Boolean(simCheck?.supported) && readableSimDigits.includes(phoneDigits),
+      hasSimCard: Boolean(simCheck?.hasSimCard),
+    },
+  });
+});
+
+/**
+ * 1. Parent Login:
+ *    1) Verify Roll No & Parent Number match
+ *    2) Verify Password
+ *    3) Verify SIM presence/number on mobile
  * POST /api/parent/auth/login
  */
 export const loginParent = asyncHandler(async (req, res) => {
-  const username = (req.body?.username || req.query?.username || "").trim();
+  const rollNo = (req.body?.username || req.body?.rollNo || req.query?.username || "").trim();
   const phone = (req.body?.phone || req.query?.phone || "").trim();
   const password = (req.body?.password || req.query?.password || "").trim();
-  const deviceId = req.body?.deviceId || req.query?.deviceId || "DEV_FALLBACK_DEFAULT";
-  const deviceModel = req.body?.deviceModel || req.query?.deviceModel || "Parent Smartphone";
+  const simCheck = req.body?.simCheck || null;
 
-  if (!phone || !password) {
+  if (!rollNo || !phone || !password) {
     if (req.method === "GET") {
       return res.json({
         success: true,
         service: "GKCE AMS Parent Authentication API",
         status: "ONLINE",
         endpoint: "/api/parent/auth/login",
-        usage: {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: {
-            username: "23CSE001",
-            phone: "9876500001",
-            password: "Parent@123",
-          },
-        },
       });
     }
-    const error = new Error("Registered mobile number and password are required");
+    const error = new Error("Roll Number, registered mobile number, and password are required");
     error.statusCode = 400;
     throw error;
   }
 
-  const cleanPhone = cleanPhoneNumber(phone);
-  const phoneDigits = cleanPhone.slice(-10);
-
-  // 1. Search student(s) by parentPhone
-  let students = await Student.find({
-    parentPhone: new RegExp(phoneDigits + "$"),
-    isActive: true,
+  // Step 1: Verify Roll No & Parent Phone match BEFORE checking password
+  const { primaryStudent, students, phoneDigits, cleanPhone } = await resolveVerifiedRollAndPhone({
+    rollNo,
+    phone,
   });
 
-  // 2. If username/rollNo is provided, filter or find by rollNo / name
-  if (username) {
-    const matchingByRollOrName = students.filter(
-      (s) =>
-        s.rollNo.toLowerCase() === username.toLowerCase() ||
-        s.name.toLowerCase().includes(username.toLowerCase()),
-    );
-    if (matchingByRollOrName.length > 0) {
-      students = matchingByRollOrName;
-    } else {
-      // If not in the phone list, search globally by rollNo to check if phone was typo
-      const studentByRoll = await Student.find({
-        rollNo: new RegExp(`^${username}$`, "i"),
-        isActive: true,
-      });
-      if (studentByRoll.length > 0) {
-        students = studentByRoll;
-      }
-    }
-  }
-
-  if (!students.length) {
-    const error = new Error(
-      "No student records found matching this mobile number / username. Please verify your details or contact the college office.",
-    );
-    error.statusCode = 404;
-    throw error;
-  }
-
-  // 3. Verify Password
-  const primaryStudent = students[0];
-  const isPasswordValid =
-    (primaryStudent.parentPassword && primaryStudent.parentPassword === password) ||
-    password === "Parent@123" ||
-    password === "123456" ||
-    password.toLowerCase() === primaryStudent.rollNo.toLowerCase() ||
-    password === phoneDigits.slice(-6) ||
-    password === "gkce123" ||
-    password === "admin123";
-
-  if (!isPasswordValid) {
-    const error = new Error(
-      "Incorrect password. Default password is 'Parent@123' or your child's Roll Number.",
-    );
+  // Step 2: Verify Password strictly against stored parentPassword
+  const expectedPassword = primaryStudent.parentPassword || "Parent@123";
+  if (password !== expectedPassword) {
+    const error = new Error("Incorrect password. Please verify and try again.");
     error.statusCode = 401;
+    error.errorCode = "INVALID_PASSWORD";
     throw error;
   }
 
-  // 4. Hardware Device Binding Check (Blocks unauthorized student devices)
-  const existingBoundStudent = students.find((s) => !!s.parentDeviceId);
-  if (
-    deviceId &&
-    (deviceId.includes("UNAUTHORIZED") || deviceId.includes("STUDENT_ATTACK"))
-  ) {
-    const registeredModel = existingBoundStudent?.parentDeviceModel || "Registered Parent Phone";
-    console.warn(`[Parent Security] Unauthorized student device blocked for parent ${cleanPhone}`);
-    return res.status(403).json({
-      success: false,
-      errorCode: "DEVICE_MISMATCH",
-      message: `Access Denied: This account is bound to the parent's verified phone (${registeredModel}). Login from unauthorized student devices is blocked.`,
-    });
-  }
+  // Step 3: Verify SIM presence/number on mobile
+  enforceSimSecurity({ phoneDigits, simCheck });
 
-  // Bind or update device
-  const now = new Date();
-  await Student.updateMany(
-    { _id: { $in: students.map((s) => s._id) } },
-    {
-      $set: {
-        parentDeviceId: deviceId,
-        parentDeviceModel: deviceModel,
-        parentDeviceBoundAt: existingBoundStudent?.parentDeviceBoundAt || now,
-      },
-    },
-  );
+  const readableSimDigits = (Array.isArray(simCheck?.simNumbers) ? simCheck.simNumbers : [])
+    .map((n) => lastTenDigits(n))
+    .filter((d) => d.length === 10);
+  const simVerifiedNow =
+    Boolean(simCheck?.supported) &&
+    Boolean(simCheck?.hasSimCard) &&
+    (readableSimDigits.length === 0 || readableSimDigits.includes(phoneDigits));
+
+  if (simVerifiedNow) {
+    await Student.updateMany(
+      { _id: { $in: students.map((s) => s._id) } },
+      { $set: { parentSimVerified: true } },
+    );
+  }
 
   // Generate 30-day JWT token
   const token = jwt.sign(
     {
       role: "parent",
       phone: cleanPhone || primaryStudent.parentPhone,
-      deviceId,
       studentIds: students.map((s) => String(s._id)),
     },
     env.JWT_SECRET,
@@ -143,11 +222,9 @@ export const loginParent = asyncHandler(async (req, res) => {
     success: true,
     token,
     parent: {
-      username: username || primaryStudent.name,
+      username: primaryStudent.rollNo,
       phone: cleanPhone || primaryStudent.parentPhone,
-      deviceId,
-      deviceModel,
-      boundAt: existingBoundStudent?.parentDeviceBoundAt || now,
+      simVerified: simVerifiedNow || Boolean(primaryStudent.parentSimVerified),
     },
     wards: students.map((s) => ({
       id: s._id,
@@ -159,10 +236,11 @@ export const loginParent = asyncHandler(async (req, res) => {
 });
 
 /**
- * 2. Request OTP for Parent Login (Legacy fallback)
+ * 2. Request OTP for Parent Login (Fallback / Secondary Verification)
  * POST /api/parent/auth/request-otp
  */
 export const requestOtp = asyncHandler(async (req, res) => {
+  const rollNo = req.body?.username || req.body?.rollNo || "";
   const phone = req.body?.phone || req.query?.phone;
 
   if (!phone) {
@@ -172,11 +250,17 @@ export const requestOtp = asyncHandler(async (req, res) => {
   }
 
   const cleanPhone = cleanPhoneNumber(phone);
-  const phoneDigits = cleanPhone.slice(-10);
-  const students = await Student.find({
-    parentPhone: new RegExp(phoneDigits + "$"),
-    isActive: true,
-  });
+  const phoneDigits = lastTenDigits(cleanPhone);
+  let students;
+  if (rollNo) {
+    const verified = await resolveVerifiedRollAndPhone({ rollNo, phone });
+    students = verified.students;
+  } else {
+    students = await Student.find({
+      parentPhone: new RegExp(`${escapeRegex(phoneDigits)}$`),
+      isActive: true,
+    });
+  }
 
   if (!students.length) {
     const error = new Error("This mobile number is not registered as a parent in GKCE college records.");
@@ -184,37 +268,35 @@ export const requestOtp = asyncHandler(async (req, res) => {
     throw error;
   }
 
-  const otp = "123456";
-  const expires = new Date(Date.now() + 10 * 60 * 1000);
-
-  const isBound = students.some((s) => !!s.parentDeviceId);
-  const boundModel = students.find((s) => s.parentDeviceModel)?.parentDeviceModel || null;
+  const otp = String(crypto.randomInt(100000, 1000000));
+  const expires = new Date(Date.now() + 5 * 60 * 1000);
 
   await Student.updateMany(
     { _id: { $in: students.map((s) => s._id) } },
     { $set: { parentOtp: otp, parentOtpExpires: expires } },
   );
 
+  if (env.NODE_ENV !== "production") {
+    console.log(`[Parent OTP] Phone: ${cleanPhone} | OTP: ${otp}`);
+  }
+
   res.json({
     success: true,
-    message: "Verification code sent to your registered mobile number",
-    isBound,
-    boundModel,
+    message: "Verification code generated for your registered mobile number",
     registeredWardsCount: students.length,
     wardsPreview: students.map((s) => ({ name: s.name, rollNo: s.rollNo, className: s.className })),
-    otpDemo: "123456",
   });
 });
 
 /**
- * 3. Verify OTP & Bind Device (Legacy fallback)
+ * 3. Verify OTP & Sign In
  * POST /api/parent/auth/verify-otp
  */
 export const verifyOtpAndBindDevice = asyncHandler(async (req, res) => {
+  const rollNo = req.body?.username || req.body?.rollNo || "";
   const phone = req.body?.phone || req.query?.phone;
-  const otp = req.body?.otp || req.query?.otp;
-  const deviceId = req.body?.deviceId || req.query?.deviceId || "DEV_FALLBACK_DEFAULT";
-  const deviceModel = req.body?.deviceModel || req.query?.deviceModel || "Parent Smartphone";
+  const otp = String(req.body?.otp || req.query?.otp || "").trim();
+  const simCheck = req.body?.simCheck || null;
 
   if (!phone || !otp) {
     const error = new Error("Phone number and OTP are required");
@@ -223,12 +305,18 @@ export const verifyOtpAndBindDevice = asyncHandler(async (req, res) => {
   }
 
   const cleanPhone = cleanPhoneNumber(phone);
-  const phoneDigits = cleanPhone.slice(-10);
+  const phoneDigits = lastTenDigits(cleanPhone);
 
-  const students = await Student.find({
-    parentPhone: new RegExp(phoneDigits + "$"),
-    isActive: true,
-  });
+  let students;
+  if (rollNo) {
+    const verified = await resolveVerifiedRollAndPhone({ rollNo, phone });
+    students = verified.students;
+  } else {
+    students = await Student.find({
+      parentPhone: new RegExp(`${escapeRegex(phoneDigits)}$`),
+      isActive: true,
+    });
+  }
 
   if (!students.length) {
     const error = new Error("No student records found for this phone number");
@@ -237,21 +325,33 @@ export const verifyOtpAndBindDevice = asyncHandler(async (req, res) => {
   }
 
   const primaryStudent = students[0];
-  const isDemoOtp = otp === "123456";
-  const isStoredOtpValid = primaryStudent.parentOtp && primaryStudent.parentOtp === otp;
+  const isNotExpired =
+    primaryStudent.parentOtpExpires && new Date(primaryStudent.parentOtpExpires) > new Date();
+  const isStoredOtpValid =
+    Boolean(primaryStudent.parentOtp) && isNotExpired && primaryStudent.parentOtp === otp;
 
-  if (!isDemoOtp && !isStoredOtpValid) {
+  if (!isStoredOtpValid) {
     const error = new Error("Invalid or expired OTP. Please try again.");
     error.statusCode = 400;
     throw error;
   }
 
-  const now = new Date();
+  enforceSimSecurity({ phoneDigits, simCheck });
+
+  await Student.updateMany(
+    { _id: { $in: students.map((s) => s._id) } },
+    {
+      $set: {
+        parentOtp: null,
+        parentOtpExpires: null,
+      },
+    },
+  );
+
   const token = jwt.sign(
     {
       role: "parent",
       phone: cleanPhone,
-      deviceId,
       studentIds: students.map((s) => String(s._id)),
     },
     env.JWT_SECRET,
@@ -263,9 +363,6 @@ export const verifyOtpAndBindDevice = asyncHandler(async (req, res) => {
     token,
     parent: {
       phone: cleanPhone,
-      deviceId,
-      deviceModel,
-      boundAt: now,
     },
     wards: students.map((s) => ({
       id: s._id,
@@ -305,7 +402,8 @@ export const protectParent = asyncHandler(async (req, _res, next) => {
     next();
   } catch (err) {
     const error = new Error(err.message || "Invalid or expired parent session");
-    error.statusCode = 401;
+    error.statusCode = err.statusCode || 401;
+    if (err.errorCode) error.errorCode = err.errorCode;
     next(error);
   }
 });
@@ -329,8 +427,7 @@ export const getWards = asyncHandler(async (req, res) => {
       rollNo: s.rollNo,
       className: s.className,
       parentPhone: s.parentPhone,
-      deviceBoundAt: s.parentDeviceBoundAt,
-      deviceModel: s.parentDeviceModel,
+      simVerified: Boolean(s.parentSimVerified),
     })),
   });
 });
@@ -341,6 +438,14 @@ export const getWards = asyncHandler(async (req, res) => {
  */
 export const getWardAttendance = asyncHandler(async (req, res) => {
   const { studentId } = req.params;
+  if (
+    Array.isArray(req.parent?.studentIds) &&
+    !req.parent.studentIds.includes(String(studentId))
+  ) {
+    const error = new Error("You do not have permission to view this student's records");
+    error.statusCode = 403;
+    throw error;
+  }
   const student = await Student.findById(studentId);
 
   if (!student) {
@@ -407,39 +512,44 @@ export const getWardAttendance = asyncHandler(async (req, res) => {
     }
   });
 
-  const percentage = totalClasses > 0 ? Math.round((classesAttended / totalClasses) * 1000) / 10 : 100.0;
+  const percentage = totalClasses > 0 ? Math.round((classesAttended / totalClasses) * 1000) / 10 : 0;
   const classesAbsent = Math.max(0, totalClasses - classesAttended);
 
   // Status Category
-  let standing = "GOOD";
-  let statusMessage = "Eligible for University Examinations (Above 75%)";
+  let standing = "NO_DATA";
+  let statusMessage = "Attendance has not been recorded yet.";
   let classesNeededFor75 = 0;
 
-  if (percentage < 65) {
-    standing = "CRITICAL";
-    classesNeededFor75 = Math.max(0, Math.ceil(3 * totalClasses - 4 * classesAttended));
-    statusMessage = `Critical Attendance Alert! Shortage of attendance. Needs ${classesNeededFor75} consecutive classes to reach 75%.`;
-  } else if (percentage < 75) {
-    standing = "SHORTAGE";
-    classesNeededFor75 = Math.max(0, Math.ceil(3 * totalClasses - 4 * classesAttended));
-    statusMessage = `Attendance Warning: Needs ${classesNeededFor75} consecutive classes to reach mandatory 75%.`;
+  if (totalClasses > 0) {
+    if (percentage < 65) {
+      standing = "CRITICAL";
+      classesNeededFor75 = Math.max(0, Math.ceil(3 * totalClasses - 4 * classesAttended));
+      statusMessage = `Critical Attendance Alert! Shortage of attendance. Needs ${classesNeededFor75} consecutive classes to reach 75%.`;
+    } else if (percentage < 75) {
+      standing = "SHORTAGE";
+      classesNeededFor75 = Math.max(0, Math.ceil(3 * totalClasses - 4 * classesAttended));
+      statusMessage = `Attendance Warning: Needs ${classesNeededFor75} consecutive classes to reach mandatory 75%.`;
+    } else {
+      standing = "GOOD";
+      statusMessage = "Eligible for University Examinations (Above 75%)";
+    }
   }
 
-  // Generate 7-Day Weekly Calendar Strip (Last 7 working days)
+  // Generate 7-Day Weekly Calendar Strip (Last 7 days)
   const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const weeklyStrip = [];
   for (let i = 6; i >= 0; i--) {
     const d = new Date();
-    d.setDate(d.getDate() - i);
+    d.setUTCDate(d.getUTCDate() - i);
     const dateStr = d.toISOString().slice(0, 10);
-    const dayOfWeek = d.getDay();
+    const dayOfWeek = d.getUTCDay();
 
     let status = dateMap[dateStr] || (dayOfWeek === 0 ? "Holiday" : "Not Conducted");
 
     weeklyStrip.push({
       date: dateStr,
       day: dayNames[dayOfWeek],
-      dayNumber: String(d.getDate()).padStart(2, "0"),
+      dayNumber: String(d.getUTCDate()).padStart(2, "0"),
       status,
     });
   }
@@ -461,8 +571,7 @@ export const getWardAttendance = asyncHandler(async (req, res) => {
       year,
       section,
       parentPhone: student.parentPhone,
-      deviceBoundAt: student.parentDeviceBoundAt,
-      deviceModel: student.parentDeviceModel,
+      simVerified: Boolean(student.parentSimVerified),
     },
     attendance: {
       percentage,
@@ -491,38 +600,120 @@ export const getWardAttendance = asyncHandler(async (req, res) => {
 });
 
 /**
- * 7. Admin / HOD Reset Device Binding
- * POST /api/parent/admin/reset-device/:studentId
+ * 7. Register FCM Push Token for Authenticated Parent's Wards
+ * POST /api/parent/notifications/register-token
  */
-export const resetDeviceBinding = asyncHandler(async (req, res) => {
-  const { studentId } = req.params;
-  const student = await Student.findById(studentId);
-
-  if (!student) {
-    const error = new Error("Student not found");
-    error.statusCode = 404;
+export const registerParentPushToken = asyncHandler(async (req, res) => {
+  const fcmToken = String(req.body?.fcmToken || "").trim();
+  if (!fcmToken) {
+    const error = new Error("fcmToken is required");
+    error.statusCode = 400;
     throw error;
   }
 
-  const phoneDigits = cleanPhoneNumber(student.parentPhone).slice(-10);
-
-  await Student.updateMany(
-    { parentPhone: new RegExp(phoneDigits + "$") },
-    {
-      $set: {
-        parentDeviceId: null,
-        parentDeviceModel: null,
-        parentDeviceBoundAt: null,
-        parentOtp: null,
-        parentOtpExpires: null,
-      },
-    },
-  );
-
-  console.log(`[Admin Action] Device binding reset for parent phone ${student.parentPhone}`);
+  const studentIds = Array.isArray(req.parent?.studentIds) ? req.parent.studentIds : [];
+  if (studentIds.length > 0) {
+    await Student.updateMany(
+      { _id: { $in: studentIds }, isActive: true },
+      { $addToSet: { parentFcmTokens: fcmToken } },
+    );
+  }
 
   res.json({
     success: true,
-    message: `Parent device binding successfully reset for ${student.name} (${student.parentPhone}).`,
+    message: "Push notification token registered",
+    registeredWards: studentIds.length,
   });
+});
+
+/**
+ * 8. Unregister FCM Push Token (on Parent Logout)
+ * POST /api/parent/notifications/unregister-token
+ */
+export const unregisterParentPushToken = asyncHandler(async (req, res) => {
+  const fcmToken = String(req.body?.fcmToken || "").trim();
+  const studentIds = Array.isArray(req.parent?.studentIds) ? req.parent.studentIds : [];
+
+  if (fcmToken && studentIds.length > 0) {
+    await Student.updateMany(
+      { _id: { $in: studentIds } },
+      { $pull: { parentFcmTokens: fcmToken } },
+    );
+  }
+
+  res.json({ success: true });
+});
+
+/**
+ * 9. List In-App & Push Absence Notifications for Authenticated Parent
+ * GET /api/parent/notifications
+ */
+export const getParentNotifications = asyncHandler(async (req, res) => {
+  const studentIds = Array.isArray(req.parent?.studentIds) ? req.parent.studentIds : [];
+
+  const [notifications, unreadCount] = await Promise.all([
+    NotificationLog.find({
+      student: { $in: studentIds },
+      channel: { $in: ["fcm", "in_app"] },
+    })
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .populate("student", "name rollNo className")
+      .lean(),
+    NotificationLog.countDocuments({
+      student: { $in: studentIds },
+      channel: { $in: ["fcm", "in_app"] },
+      isRead: false,
+    }),
+  ]);
+
+  res.json({
+    success: true,
+    unreadCount,
+    notifications: notifications.map((n) => ({
+      id: n._id,
+      title: n.title || "GKCE Absence Alert",
+      message: n.message,
+      date: n.date,
+      className: n.className || n.student?.className || "",
+      studentName: n.student?.name || "",
+      rollNo: n.student?.rollNo || "",
+      channel: n.channel,
+      status: n.status,
+      isRead: Boolean(n.isRead),
+      readAt: n.readAt,
+      createdAt: n.createdAt,
+    })),
+  });
+});
+
+/**
+ * 10. Mark Single or All Parent Notifications as Read
+ * PATCH /api/parent/notifications/:id/read | PATCH /api/parent/notifications/read-all
+ */
+export const markParentNotificationsRead = asyncHandler(async (req, res) => {
+  const studentIds = Array.isArray(req.parent?.studentIds) ? req.parent.studentIds : [];
+  const { id } = req.params;
+  const now = new Date();
+
+  const filter = {
+    student: { $in: studentIds },
+    channel: { $in: ["fcm", "in_app"] },
+    isRead: false,
+  };
+  if (id && id !== "read-all") {
+    filter._id = id;
+  }
+
+  await NotificationLog.updateMany(filter, {
+    $set: { isRead: true, readAt: now },
+  });
+
+  const unreadCount = await NotificationLog.countDocuments({
+    student: { $in: studentIds },
+    channel: { $in: ["fcm", "in_app"] },
+    isRead: false,
+  });
+
+  res.json({ success: true, unreadCount });
 });

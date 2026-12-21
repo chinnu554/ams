@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import {
   View,
   Text,
@@ -15,69 +15,72 @@ import {
 import { theme } from "../config/theme.js";
 import { useLanguage } from "../context/LanguageContext.js";
 import { useParentAuth } from "../context/ParentAuthContext.js";
-import { parentApi } from "../services/parentApi.js";
-import { getDeviceId, getSimulationMode, toggleSimulationMode } from "../services/deviceService.js";
 import { LanguageToggle } from "../components/LanguageToggle.js";
 
 export const ParentAuthScreen = () => {
   const { t, isTelugu } = useLanguage();
-  const { login } = useParentAuth();
+  const { verifyIdentity, login } = useParentAuth();
 
-  const [username, setUsername] = useState("25F8A0521");
+  const [username, setUsername] = useState("24F81A0531");
   const [phone, setPhone] = useState("+918019797340");
-  const [password, setPassword] = useState("Parent@123");
+  const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [verifiedInfo, setVerifiedInfo] = useState(null); // { student, simStatus, simCheck }
   const [errorMessage, setErrorMessage] = useState("");
-  const [deviceId, setDeviceId] = useState("");
-  const [isSimMode, setIsSimMode] = useState(false);
 
-  // Server Endpoint Configuration State
-  const [apiUrl, setApiUrl] = useState("https://gkce-ams-parent.loca.lt");
-  const [showServerModal, setShowServerModal] = useState(false);
-  const [tempUrl, setTempUrl] = useState("https://gkce-ams-parent.loca.lt");
-
-  // Security Mismatch Alert Modal State
+  // SIM Security Alert Modal State
   const [showSecurityModal, setShowSecurityModal] = useState(false);
   const [securityModalText, setSecurityModalText] = useState("");
 
-  useEffect(() => {
-    loadDeviceStatus();
-    loadServerUrl();
-  }, []);
+  const handleVerifyIdentity = async () => {
+    if (!username || !username.trim()) {
+      setErrorMessage(t("invalidRollNo"));
+      return;
+    }
 
-  const loadServerUrl = async () => {
-    const url = await parentApi.getApiUrl();
-    setApiUrl(url);
-    setTempUrl(url);
-  };
+    if (!phone || phone.replace(/\D/g, "").slice(-10).length < 10) {
+      setErrorMessage(t("invalidPhone"));
+      return;
+    }
 
-  const handleSaveServerUrl = async (newUrl) => {
-    const target = newUrl !== undefined ? newUrl : tempUrl;
-    const updated = await parentApi.setCustomApiUrl(target);
-    setApiUrl(updated);
-    setTempUrl(updated);
-    setShowServerModal(false);
+    setVerifying(true);
     setErrorMessage("");
-  };
+    setVerifiedInfo(null);
 
-  const loadDeviceStatus = async () => {
-    const id = await getDeviceId();
-    setDeviceId(id);
-    const sim = await getSimulationMode();
-    setIsSimMode(sim);
-  };
-
-  const handleToggleSim = async () => {
-    const next = !isSimMode;
-    await toggleSimulationMode(next);
-    setIsSimMode(next);
-    await loadDeviceStatus();
+    try {
+      const res = await verifyIdentity({
+        username: username.trim(),
+        phone: phone.trim(),
+      });
+      if (res && res.verified) {
+        setVerifiedInfo(res);
+      }
+    } catch (err) {
+      if (
+        err.errorCode === "SIM_NUMBER_MISMATCH" ||
+        err.errorCode === "NO_SIM_CARD" ||
+        err.errorCode === "SIM_PERMISSION_REQUIRED"
+      ) {
+        setSecurityModalText(err.message);
+        setShowSecurityModal(true);
+      } else {
+        setErrorMessage(
+          err.message ||
+          (isTelugu
+            ? "రోల్ నంబర్ మరియు మొబైల్ నంబర్ నిర్ధారణ విఫలమైంది."
+            : "Could not verify Roll No and parent mobile number.")
+        );
+      }
+    } finally {
+      setVerifying(false);
+    }
   };
 
   const handleLogin = async () => {
-    if (!phone || phone.trim().length < 10) {
-      setErrorMessage(t("invalidPhone"));
+    if (!verifiedInfo) {
+      await handleVerifyIdentity();
       return;
     }
 
@@ -94,9 +97,14 @@ export const ParentAuthScreen = () => {
         username: username.trim(),
         phone: phone.trim(),
         password: password.trim(),
+        simCheck: verifiedInfo.simCheck || null,
       });
     } catch (err) {
-      if (err.errorCode === "DEVICE_MISMATCH") {
+      if (
+        err.errorCode === "SIM_NUMBER_MISMATCH" ||
+        err.errorCode === "NO_SIM_CARD" ||
+        err.errorCode === "SIM_PERMISSION_REQUIRED"
+      ) {
         setSecurityModalText(err.message);
         setShowSecurityModal(true);
       } else {
@@ -113,16 +121,18 @@ export const ParentAuthScreen = () => {
   };
 
   const fillJailabdin = () => {
-    setUsername("25F8A0521");
+    setUsername("24F81A0531");
     setPhone("+918019797340");
-    setPassword("Parent@123");
+    setPassword("");
+    setVerifiedInfo(null);
     setErrorMessage("");
   };
 
   const fillKeerthana = () => {
     setUsername("24F81A0532");
     setPhone("+917013996678");
-    setPassword("Parent@123");
+    setPassword("");
+    setVerifiedInfo(null);
     setErrorMessage("");
   };
 
@@ -165,12 +175,14 @@ export const ParentAuthScreen = () => {
           <View style={styles.inputWrapper}>
             <Text style={styles.inputLabel}>{t("usernameLabel")}</Text>
             <TextInput
-              style={styles.input}
+              style={[styles.input, verifiedInfo && styles.inputLocked]}
               placeholder={t("usernamePlaceholder")}
               placeholderTextColor={theme.colors.textMuted}
               value={username}
+              editable={!verifiedInfo}
               onChangeText={(val) => {
                 setUsername(val);
+                setVerifiedInfo(null);
                 setErrorMessage("");
               }}
               autoCapitalize="characters"
@@ -185,13 +197,15 @@ export const ParentAuthScreen = () => {
                 <Text style={styles.countryCodeText}>🇮🇳 +91</Text>
               </View>
               <TextInput
-                style={styles.phoneInput}
-                placeholder="9876500001"
+                style={[styles.phoneInput, verifiedInfo && styles.inputLocked]}
+                placeholder="8019797340"
                 placeholderTextColor={theme.colors.textMuted}
                 value={phone.replace(/^\+91/, "")}
+                editable={!verifiedInfo}
                 onChangeText={(val) => {
                   const clean = val.replace(/[^0-9]/g, "");
                   setPhone(clean ? `+91${clean}` : "");
+                  setVerifiedInfo(null);
                   setErrorMessage("");
                 }}
                 keyboardType="phone-pad"
@@ -200,39 +214,72 @@ export const ParentAuthScreen = () => {
             </View>
           </View>
 
-          {/* 3. Password */}
-          <View style={styles.inputWrapper}>
-            <View style={styles.passwordLabelRow}>
-              <Text style={styles.inputLabel}>{t("passwordLabel")}</Text>
-              <TouchableOpacity
-                onPress={() => setShowPassword(!showPassword)}
-                activeOpacity={0.7}
-              >
-                <Text style={styles.showHideText}>
-                  {showPassword ? `🙈 ${t("hidePassword")}` : `👁️ ${t("showPassword")}`}
+          {/* Verified Step-1 Student + SIM Card Banner */}
+          {verifiedInfo?.student && (
+            <View style={styles.verifiedBox}>
+              <View style={styles.verifiedBoxLeft}>
+                <Text style={styles.verifiedTitle}>✓ {t("verifiedBannerTitle")}</Text>
+                <Text style={styles.verifiedStudentText}>
+                  {verifiedInfo.student.name} ({verifiedInfo.student.rollNo} • {verifiedInfo.student.className})
                 </Text>
+                <Text style={styles.verifiedSimText}>
+                  {verifiedInfo.simStatus?.numberMatchedOnSim
+                    ? "🔒 SIM number verified on this device"
+                    : verifiedInfo.simStatus?.hasSimCard
+                      ? "🔒 Active SIM card detected"
+                      : "🔒 Roll No & mobile number verified"}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => {
+                  setVerifiedInfo(null);
+                  setPassword("");
+                  setErrorMessage("");
+                }}
+                style={styles.changeBtn}
+              >
+                <Text style={styles.changeBtnText}>{t("changeDetails")}</Text>
               </TouchableOpacity>
             </View>
-            <TextInput
-              style={styles.input}
-              placeholder={t("passwordPlaceholder")}
-              placeholderTextColor={theme.colors.textMuted}
-              value={password}
-              onChangeText={(val) => {
-                setPassword(val);
-                setErrorMessage("");
-              }}
-              secureTextEntry={!showPassword}
-              autoCapitalize="none"
-            />
-          </View>
+          )}
 
-          {/* Default Password Hint */}
-          <View style={styles.hintBox}>
-            <Text style={styles.hintText}>
-              💡 <Text style={styles.boldText}>{t("defaultPasswordHint")}</Text>
-            </Text>
-          </View>
+          {/* 3. Password (Only after Step 1 Roll No + Parent Number match passes) */}
+          {verifiedInfo && (
+            <>
+              <View style={styles.inputWrapper}>
+                <View style={styles.passwordLabelRow}>
+                  <Text style={styles.inputLabel}>{t("passwordLabel")}</Text>
+                  <TouchableOpacity
+                    onPress={() => setShowPassword(!showPassword)}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={styles.showHideText}>
+                      {showPassword ? `🙈 ${t("hidePassword")}` : `👁️ ${t("showPassword")}`}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+                <TextInput
+                  style={styles.input}
+                  placeholder={t("passwordPlaceholder")}
+                  placeholderTextColor={theme.colors.textMuted}
+                  value={password}
+                  onChangeText={(val) => {
+                    setPassword(val);
+                    setErrorMessage("");
+                  }}
+                  secureTextEntry={!showPassword}
+                  autoCapitalize="none"
+                />
+              </View>
+
+              {/* Default Password Hint */}
+              <View style={styles.hintBox}>
+                <Text style={styles.hintText}>
+                  💡 <Text style={styles.boldText}>{t("defaultPasswordHint")}</Text>
+                </Text>
+              </View>
+            </>
+          )}
 
           {/* Error Message Container */}
           {errorMessage ? (
@@ -242,22 +289,40 @@ export const ParentAuthScreen = () => {
             </View>
           ) : null}
 
-          {/* Login Action Button */}
-          <TouchableOpacity
-            style={[styles.primaryButton, loading && styles.buttonDisabled]}
-            onPress={handleLogin}
-            disabled={loading}
-            activeOpacity={0.85}
-          >
-            {loading ? (
-              <View style={styles.loadingRow}>
-                <ActivityIndicator color={theme.colors.white} />
-                <Text style={styles.primaryButtonText}>{t("loggingIn")}</Text>
-              </View>
-            ) : (
-              <Text style={styles.primaryButtonText}>🚀 {t("loginBtn")}</Text>
-            )}
-          </TouchableOpacity>
+          {/* Primary Action Button: Step 1 Verify OR Step 2 Login */}
+          {!verifiedInfo ? (
+            <TouchableOpacity
+              style={[styles.primaryButton, verifying && styles.buttonDisabled]}
+              onPress={handleVerifyIdentity}
+              disabled={verifying}
+              activeOpacity={0.85}
+            >
+              {verifying ? (
+                <View style={styles.loadingRow}>
+                  <ActivityIndicator color={theme.colors.white} />
+                  <Text style={styles.primaryButtonText}>{t("verifying")}</Text>
+                </View>
+              ) : (
+                <Text style={styles.primaryButtonText}>🔍 {t("verifyBtn")}</Text>
+              )}
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity
+              style={[styles.primaryButton, loading && styles.buttonDisabled]}
+              onPress={handleLogin}
+              disabled={loading}
+              activeOpacity={0.85}
+            >
+              {loading ? (
+                <View style={styles.loadingRow}>
+                  <ActivityIndicator color={theme.colors.white} />
+                  <Text style={styles.primaryButtonText}>{t("loggingIn")}</Text>
+                </View>
+              ) : (
+                <Text style={styles.primaryButtonText}>🚀 {t("loginBtn")}</Text>
+              )}
+            </TouchableOpacity>
+          )}
 
           {/* Quick Demo Fill Helpers */}
           <View style={styles.demoButtonsRow}>
@@ -284,103 +349,9 @@ export const ParentAuthScreen = () => {
             <Text style={styles.securityText}>{t("securityNoticeDesc")}</Text>
           </View>
         </View>
-
-        {/* Discreet Server Connection Bar */}
-        <TouchableOpacity
-          style={styles.serverSettingsRow}
-          onPress={() => setShowServerModal(true)}
-          activeOpacity={0.7}
-        >
-          <Text style={styles.serverIcon}>🌐</Text>
-          <Text style={styles.serverText} numberOfLines={1}>
-            Server: {apiUrl}
-          </Text>
-          <Text style={styles.serverAction}>⚙️</Text>
-        </TouchableOpacity>
       </ScrollView>
 
-      {/* Server Endpoint Configuration Modal */}
-      <Modal visible={showServerModal} transparent={true} animationType="slide">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>SERVER CONNECTION SETTINGS</Text>
-            <Text style={styles.modalSubtitle}>Configure API host endpoint</Text>
-
-            <View style={styles.presetList}>
-              <TouchableOpacity
-                style={[
-                  styles.presetItem,
-                  apiUrl.includes("192.168.137.110") && styles.presetItemActive,
-                ]}
-                onPress={() => handleSaveServerUrl("http://192.168.137.110:3000")}
-              >
-                <Text style={styles.presetName}>📶 Local Wi-Fi (192.168.137.110:3000)</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[
-                  styles.presetItem,
-                  apiUrl.includes("10.0.2.2") && styles.presetItemActive,
-                ]}
-                onPress={() => handleSaveServerUrl("http://10.0.2.2:3000")}
-              >
-                <Text style={styles.presetName}>💻 Android Emulator (10.0.2.2:3000)</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[
-                  styles.presetItem,
-                  apiUrl.includes("loca.lt") && styles.presetItemActive,
-                ]}
-                onPress={() => handleSaveServerUrl("https://gkce-ams-parent.loca.lt")}
-              >
-                <Text style={styles.presetName}>🔒 HTTPS Tunnel (gkce-ams-parent.loca.lt)</Text>
-              </TouchableOpacity>
-            </View>
-
-            <View style={styles.inputWrapper}>
-              <Text style={styles.inputLabel}>Custom Server URL</Text>
-              <TextInput
-                style={styles.input}
-                value={tempUrl}
-                onChangeText={setTempUrl}
-                placeholder="http://192.168.x.x:3000"
-                placeholderTextColor={theme.colors.textMuted}
-                autoCapitalize="none"
-              />
-            </View>
-
-            {/* Anti-Bypass Testing Switch */}
-            <TouchableOpacity
-              style={[styles.simBtn, isSimMode && styles.simBtnActive]}
-              onPress={handleToggleSim}
-            >
-              <Text style={styles.simBtnText}>
-                {isSimMode
-                  ? "⚠️ Spoofing Student Device (Active)"
-                  : "🧪 Test Anti-Bypass (Simulate Student Device)"}
-              </Text>
-            </TouchableOpacity>
-
-            <View style={styles.modalButtonRow}>
-              <TouchableOpacity
-                style={styles.modalCancelButton}
-                onPress={() => setShowServerModal(false)}
-              >
-                <Text style={styles.modalCancelText}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.modalSaveButton}
-                onPress={() => handleSaveServerUrl()}
-              >
-                <Text style={styles.modalSaveText}>Save & Connect</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
-
-      {/* Hardware Device Mismatch Alert Modal */}
+      {/* SIM Verification Alert Modal */}
       <Modal visible={showSecurityModal} transparent={true} animationType="fade">
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
@@ -398,8 +369,8 @@ export const ParentAuthScreen = () => {
               <Text style={styles.alertMessageText}>
                 {securityModalText ||
                   (isTelugu
-                    ? "ఈ ఖాతా ఇప్పటికే తల్లిదండ్రుల నమోదైన ఫోన్‌కు లాక్ చేయబడింది."
-                    : "This account is bound to your registered phone.")}
+                    ? "ఈ మొబైల్‌లో నమోదైన తల్లిదండ్రుల SIM నంబర్ సరిపోలలేదు."
+                    : "The registered parent mobile number could not be verified on this phone's SIM.")}
               </Text>
             </View>
 
@@ -566,6 +537,51 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     fontSize: theme.typography.base,
   },
+  inputLocked: {
+    opacity: 0.72,
+  },
+  verifiedBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "rgba(16, 185, 129, 0.12)",
+    borderRadius: theme.borderRadius.md,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: "rgba(16, 185, 129, 0.35)",
+    marginBottom: 14,
+    gap: 10,
+  },
+  verifiedBoxLeft: {
+    flex: 1,
+    gap: 2,
+  },
+  verifiedTitle: {
+    color: "#34d399",
+    fontSize: 12,
+    fontWeight: "900",
+  },
+  verifiedStudentText: {
+    color: theme.colors.textPrimary,
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  verifiedSimText: {
+    color: theme.colors.textSecondary,
+    fontSize: 11,
+  },
+  changeBtn: {
+    backgroundColor: theme.colors.bgSurface,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: theme.borderRadius.sm,
+    borderWidth: 1,
+    borderColor: theme.colors.borderColor,
+  },
+  changeBtnText: {
+    color: theme.colors.primaryLight,
+    fontSize: 11,
+    fontWeight: "800",
+  },
   hintBox: {
     backgroundColor: "rgba(37, 99, 235, 0.08)",
     padding: 10,
@@ -655,30 +671,6 @@ const styles = StyleSheet.create({
     color: theme.colors.textMuted,
     lineHeight: 15,
   },
-  serverSettingsRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: theme.colors.bgCard,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    borderRadius: theme.borderRadius.md,
-    marginTop: 16,
-    borderWidth: 1,
-    borderColor: theme.colors.borderColor,
-    gap: 8,
-  },
-  serverIcon: {
-    fontSize: 14,
-  },
-  serverText: {
-    flex: 1,
-    color: theme.colors.textMuted,
-    fontSize: 11,
-    fontFamily: Platform.OS === "ios" ? "Courier" : "monospace",
-  },
-  serverAction: {
-    fontSize: 14,
-  },
   modalOverlay: {
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.85)",
@@ -691,77 +683,6 @@ const styles = StyleSheet.create({
     padding: 20,
     borderWidth: 1,
     borderColor: theme.colors.borderColor,
-  },
-  modalTitle: {
-    color: theme.colors.textPrimary,
-    fontSize: theme.typography.sm,
-    fontWeight: "900",
-  },
-  modalSubtitle: {
-    color: theme.colors.textMuted,
-    fontSize: 11,
-    marginBottom: 14,
-  },
-  presetList: {
-    gap: 8,
-    marginBottom: 14,
-  },
-  presetItem: {
-    backgroundColor: theme.colors.bgSurface,
-    padding: 10,
-    borderRadius: theme.borderRadius.sm,
-    borderWidth: 1,
-    borderColor: theme.colors.borderColor,
-  },
-  presetItemActive: {
-    backgroundColor: theme.colors.primaryMuted,
-    borderColor: theme.colors.primaryLight,
-  },
-  presetName: {
-    color: theme.colors.textPrimary,
-    fontSize: 12,
-    fontWeight: "700",
-  },
-  simBtn: {
-    backgroundColor: theme.colors.bgSurface,
-    padding: 10,
-    borderRadius: theme.borderRadius.sm,
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: theme.colors.borderColor,
-    marginBottom: 16,
-  },
-  simBtnActive: {
-    backgroundColor: theme.colors.dangerBg,
-    borderColor: theme.colors.danger,
-  },
-  simBtnText: {
-    color: theme.colors.textPrimary,
-    fontSize: 11,
-    fontWeight: "700",
-  },
-  modalButtonRow: {
-    flexDirection: "row",
-    justifyContent: "flex-end",
-    gap: 10,
-  },
-  modalCancelButton: {
-    paddingVertical: 8,
-    paddingHorizontal: 14,
-  },
-  modalCancelText: {
-    color: theme.colors.textMuted,
-    fontWeight: "700",
-  },
-  modalSaveButton: {
-    backgroundColor: theme.colors.primary,
-    paddingVertical: 8,
-    paddingHorizontal: 18,
-    borderRadius: theme.borderRadius.sm,
-  },
-  modalSaveText: {
-    color: theme.colors.white,
-    fontWeight: "800",
   },
   securityIconBox: {
     width: 60,

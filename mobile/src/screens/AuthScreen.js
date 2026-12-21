@@ -9,30 +9,22 @@ import {
   Platform,
   ScrollView,
   ActivityIndicator,
-  Modal,
   Image,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { theme } from "../config/theme.js";
 import { useAuth } from "../context/AuthContext.js";
 import { useToast } from "../context/ToastContext.js";
-import { api } from "../services/api.js";
 
 const COLLEGE_LOGO = require("../assets/GKCE-LOGO.webp");
 
 export const AuthScreen = () => {
-  const { login, serverUrl, updateServerUrl, isLoading } = useAuth();
+  const { login, isLoading } = useAuth();
   const { success, error, info } = useToast();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-
-  // Server URL settings modal
-  const [showServerModal, setShowServerModal] = useState(false);
-  const [customUrl, setCustomUrl] = useState(serverUrl || "http://10.0.2.2:3000");
-  const [isTestingUrl, setIsTestingUrl] = useState(false);
-  const [testResult, setTestResult] = useState(null);
 
   const handleLogin = async () => {
     if (!email.trim() || !password.trim()) {
@@ -54,29 +46,6 @@ export const AuthScreen = () => {
     setEmail(roleEmail);
     setPassword(rolePass);
     info("Credentials filled. Press Login to proceed.");
-  };
-
-  const handleTestConnection = async () => {
-    setIsTestingUrl(true);
-    setTestResult(null);
-    try {
-      const res = await api.checkHealth(customUrl);
-      if (res.success) {
-        setTestResult({ ok: true, latency: res.latency });
-        success(`Connected to server (${res.latency}ms)`);
-      } else {
-        setTestResult({ ok: false, error: res.error || "Connection failed" });
-        error("Cannot reach server at this URL");
-      }
-    } finally {
-      setIsTestingUrl(false);
-    }
-  };
-
-  const handleSaveServerUrl = async () => {
-    await updateServerUrl(customUrl);
-    setShowServerModal(false);
-    success("Server URL updated");
   };
 
   return (
@@ -203,116 +172,7 @@ export const AuthScreen = () => {
             </View>
           </View>
         </View>
-
-        {/* Server Endpoint Bar */}
-        <TouchableOpacity
-          style={styles.serverBar}
-          onPress={() => {
-            setCustomUrl(serverUrl || "http://10.0.2.2:3000");
-            setShowServerModal(true);
-          }}
-          activeOpacity={0.7}
-        >
-          <Ionicons name="server-outline" size={16} color={theme.colors.primaryLight} />
-          <Text style={styles.serverText} numberOfLines={1}>
-            API: {serverUrl || "http://10.0.2.2:3000"}
-          </Text>
-          <Ionicons name="settings-outline" size={14} color={theme.colors.textSecondary} />
-        </TouchableOpacity>
       </ScrollView>
-
-      {/* Server Config Modal */}
-      <Modal visible={showServerModal} transparent animationType="slide" onRequestClose={() => setShowServerModal(false)}>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Backend Server URL</Text>
-              <TouchableOpacity onPress={() => setShowServerModal(false)}>
-                <Ionicons name="close" size={20} color={theme.colors.textSecondary} />
-              </TouchableOpacity>
-            </View>
-
-            <View style={styles.modalBody}>
-              <Text style={styles.modalHint}>
-                Specify your Node.js API address. Use your local Wi-Fi IP (e.g. http://192.168.1.5:3000) when testing on physical mobile devices.
-              </Text>
-
-              <TextInput
-                style={styles.serverInput}
-                placeholder="http://10.0.2.2:3000"
-                placeholderTextColor={theme.colors.textMuted}
-                value={customUrl}
-                onChangeText={setCustomUrl}
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-
-              {/* Quick Presets */}
-              <View style={styles.presetRow}>
-                <TouchableOpacity
-                  style={styles.presetChip}
-                  onPress={() => setCustomUrl("http://10.0.2.2:3000")}
-                >
-                  <Text style={styles.presetChipText}>Android Emulator</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.presetChip}
-                  onPress={() => setCustomUrl("http://localhost:3000")}
-                >
-                  <Text style={styles.presetChipText}>Localhost:3000</Text>
-                </TouchableOpacity>
-              </View>
-
-              {/* Test Result Indicator */}
-              {testResult && (
-                <View
-                  style={[
-                    styles.testResultBox,
-                    testResult.ok ? styles.testResultSuccess : styles.testResultFail,
-                  ]}
-                >
-                  <Ionicons
-                    name={testResult.ok ? "checkmark-circle" : "close-circle"}
-                    size={18}
-                    color={testResult.ok ? theme.colors.present : theme.colors.absent}
-                  />
-                  <Text
-                    style={[
-                      styles.testResultText,
-                      { color: testResult.ok ? theme.colors.present : theme.colors.absent },
-                    ]}
-                  >
-                    {testResult.ok
-                      ? `Server Reachable (${testResult.latency}ms)`
-                      : `Error: ${testResult.error}`}
-                  </Text>
-                </View>
-              )}
-
-              <View style={styles.modalBtnRow}>
-                <TouchableOpacity
-                  style={styles.testBtn}
-                  onPress={handleTestConnection}
-                  disabled={isTestingUrl}
-                >
-                  {isTestingUrl ? (
-                    <ActivityIndicator size="small" color={theme.colors.primaryLight} />
-                  ) : (
-                    <>
-                      <Ionicons name="flash-outline" size={16} color={theme.colors.primaryLight} />
-                      <Text style={styles.testBtnText}>Test Ping</Text>
-                    </>
-                  )}
-                </TouchableOpacity>
-
-                <TouchableOpacity style={styles.saveServerBtn} onPress={handleSaveServerUrl}>
-                  <Text style={styles.saveServerBtnText}>Save URL</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          </View>
-        </View>
-      </Modal>
     </KeyboardAvoidingView>
   );
 };
@@ -464,135 +324,5 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: "700",
     color: theme.colors.textSecondary,
-  },
-  serverBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: theme.colors.navyCard,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    borderRadius: theme.borderRadius.sm,
-    marginTop: 20,
-    gap: 8,
-    borderWidth: 1,
-    borderColor: theme.colors.navyBorder,
-  },
-  serverText: {
-    fontSize: theme.typography.xs,
-    color: theme.colors.textSecondary,
-    maxWidth: 240,
-    fontWeight: "600",
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.75)",
-    justifyContent: "center",
-    padding: 20,
-  },
-  modalContent: {
-    backgroundColor: theme.colors.navyCard,
-    borderRadius: theme.borderRadius.lg,
-    padding: 22,
-    borderWidth: 1,
-    borderColor: theme.colors.navyBorder,
-  },
-  modalHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 14,
-  },
-  modalTitle: {
-    fontSize: theme.typography.lg,
-    fontWeight: "800",
-    color: theme.colors.textPrimary,
-  },
-  modalBody: {
-    gap: 12,
-  },
-  modalHint: {
-    fontSize: theme.typography.xs,
-    color: theme.colors.textSecondary,
-    lineHeight: 18,
-  },
-  serverInput: {
-    backgroundColor: theme.colors.navy,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.borderRadius.sm,
-    padding: 12,
-    color: theme.colors.textPrimary,
-    fontSize: theme.typography.sm,
-    fontWeight: "600",
-  },
-  presetRow: {
-    flexDirection: "row",
-    gap: 8,
-  },
-  presetChip: {
-    flex: 1,
-    backgroundColor: theme.colors.surface,
-    paddingVertical: 8,
-    borderRadius: 6,
-    alignItems: "center",
-  },
-  presetChipText: {
-    fontSize: 11,
-    color: theme.colors.textSecondary,
-    fontWeight: "700",
-  },
-  testResultBox: {
-    flexDirection: "row",
-    alignItems: "center",
-    padding: 10,
-    borderRadius: 6,
-    gap: 8,
-  },
-  testResultSuccess: {
-    backgroundColor: theme.colors.presentBg,
-  },
-  testResultFail: {
-    backgroundColor: theme.colors.absentBg,
-  },
-  testResultText: {
-    fontSize: theme.typography.xs,
-    fontWeight: "700",
-    flex: 1,
-  },
-  modalBtnRow: {
-    flexDirection: "row",
-    gap: 10,
-    marginTop: 8,
-  },
-  testBtn: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: theme.colors.surface,
-    paddingVertical: 12,
-    borderRadius: theme.borderRadius.sm,
-    gap: 6,
-    borderWidth: 1,
-    borderColor: theme.colors.primaryLight,
-  },
-  testBtnText: {
-    color: theme.colors.primaryLight,
-    fontWeight: "700",
-    fontSize: theme.typography.sm,
-  },
-  saveServerBtn: {
-    flex: 1,
-    backgroundColor: theme.colors.primary,
-    paddingVertical: 12,
-    borderRadius: theme.borderRadius.sm,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  saveServerBtnText: {
-    color: theme.colors.white,
-    fontWeight: "800",
-    fontSize: theme.typography.sm,
   },
 });

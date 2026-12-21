@@ -23,6 +23,17 @@ export const normalizeDate = (value) => {
   return date.toISOString().slice(0, 10);
 };
 
+export const shiftDateString = (dateString, days) => {
+  const date = new Date(`${dateString}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+};
+
+export const isAttendanceDateAllowed = (dateString, referenceDate = normalizeDate()) => {
+  const minDate = shiftDateString(referenceDate, -1);
+  return dateString >= minDate && dateString <= referenceDate;
+};
+
 export const getMonthMeta = (dateString) => {
   const date = new Date(`${dateString}T00:00:00.000Z`);
   const month = date.getUTCMonth() + 1;
@@ -36,8 +47,9 @@ export const getMonthMeta = (dateString) => {
   };
 };
 
-export const buildClassName = ({ branch, year, section, className }) => {
+export const buildClassName = ({ branch, year, section, className } = {}) => {
   if (className) return className.trim().replace(/\s+/g, "_");
+  if (!branch || !year || !section) return "";
   return `${branch}_${year}_${section}`.replace(/\s+/g, "_");
 };
 

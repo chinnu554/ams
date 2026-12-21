@@ -1,4 +1,4 @@
-const baseUrl = (process.env.EXPO_PUBLIC_API_URL || "http://10.0.2.2:3000").replace(/\/$/, "");
+const baseUrl = "https://ams.gkce-cse.in";
 
 const request = async (path, { method = "GET", token, body } = {}) => {
   const response = await fetch(`${baseUrl}${path}`, {

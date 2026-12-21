@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import "./BranchExplorer.css";
 import { AttendanceGraph } from "../AttendanceGraph/AttendanceGraph.jsx";
+import { apiUrl, parseJsonSafe } from "../../config/api.js";
 
 const BRANCHES = [
   { code: "CSE", name: "Computer Science & Engineering", icon: "fa-solid fa-laptop-code", color: "#2563eb" },
@@ -19,6 +20,7 @@ export const BranchExplorer = ({
   onOpenNotice,
   onViewStudent,
   onNavigateTab,
+  onToast,
 }) => {
   const [currentBranch, setCurrentBranch] = useState(selectedBranch || "CSE");
   const [trendDays, setTrendDays] = useState(14);
@@ -54,22 +56,22 @@ export const BranchExplorer = ({
 
     try {
       const [trendRes, defRes, secRes] = await Promise.all([
-        fetch(`/api/dashboard/trends?department=${effectiveBranch}&days=${trendDays}`, { headers }),
-        fetch(`/api/dashboard/defaulters?department=${effectiveBranch}&threshold=75`, { headers }),
-        fetch(`/api/dashboard/sections?department=${effectiveBranch}&date=${selectedDate}`, { headers }),
+        fetch(apiUrl(`/api/dashboard/trends?department=${effectiveBranch}&days=${trendDays}&date=${selectedDate}`), { headers }),
+        fetch(apiUrl(`/api/dashboard/defaulters?department=${effectiveBranch}&threshold=75`), { headers }),
+        fetch(apiUrl(`/api/dashboard/sections?department=${effectiveBranch}&date=${selectedDate}`), { headers }),
       ]);
 
       if (trendRes.ok) {
-        const tr = await trendRes.json();
+        const tr = await parseJsonSafe(trendRes);
         setTrendsData(tr);
       }
       if (defRes.ok) {
-        const def = await defRes.json();
-        setDefaulters(def.defaulters || []);
+        const def = await parseJsonSafe(defRes);
+        setDefaulters(def?.defaulters || []);
       }
       if (secRes.ok) {
-        const sec = await secRes.json();
-        setSections(sec.sections || []);
+        const sec = await parseJsonSafe(secRes);
+        setSections(sec?.sections || []);
       }
     } catch (err) {
       console.error("Error fetching branch details:", err);
@@ -92,16 +94,24 @@ export const BranchExplorer = ({
 
   // Compute Branch Stats
   const totalStudents = useMemo(() => {
-    return sections.reduce((acc, s) => acc + (s.totalStudents || 0), 0);
+    return sections.reduce((acc, s) => acc + (s.totalStudents ?? s.enrolledCount ?? 0), 0);
   }, [sections]);
 
   const submittedSectionsCount = useMemo(() => {
-    return sections.filter((s) => s.isSubmitted).length;
+    return sections.filter((s) => Boolean(s.isSubmitted ?? s.todayStatus === "SUBMITTED")).length;
   }, [sections]);
 
   const todayAvgRate = useMemo(() => {
-    const sum = sections.reduce((acc, s) => acc + (s.attendanceRate || 0), 0);
-    return sections.length > 0 ? (sum / sections.length).toFixed(1) : "0.0";
+    const submitted = sections.filter((s) => Boolean(s.isSubmitted ?? s.todayStatus === "SUBMITTED"));
+    if (!submitted.length) return "0.0";
+    const totalPresent = submitted.reduce((acc, s) => acc + (s.presentCount || 0), 0);
+    const totalMarked = submitted.reduce(
+      (acc, s) => acc + (s.presentCount || 0) + (s.absentCount || 0),
+      0,
+    );
+    if (totalMarked > 0) return ((totalPresent / totalMarked) * 100).toFixed(1);
+    const sum = submitted.reduce((acc, s) => acc + (s.attendanceRate || 0), 0);
+    return (sum / submitted.length).toFixed(1);
   }, [sections]);
 
   // Filtered Defaulters
@@ -134,10 +144,10 @@ export const BranchExplorer = ({
     if (!filteredDefaulters.length) return;
     const headers = ["Roll No", "Student Name", "Class", "Parent Phone", "Classes Held", "Attended", "Attendance %", "Days Needed for 75%", "Risk Level"];
     const rows = filteredDefaulters.map((s) => [
-      `"${s.rollNo}"`,
-      `"${s.name}"`,
-      `"${s.className}"`,
-      `"${s.parentPhone}"`,
+      `"${String(s.rollNo || "").replace(/"/g, '""')}"`,
+      `"${String(s.name || "").replace(/"/g, '""')}"`,
+      `"${String(s.className || "").replace(/"/g, '""')}"`,
+      `"${String(s.parentPhone || "").replace(/"/g, '""')}"`,
       s.totalHeld,
       s.attended,
       `"${s.percentage}%"`,
@@ -145,21 +155,25 @@ export const BranchExplorer = ({
       `"${s.riskLevel}"`,
     ]);
 
-    const csvContent = "data:text/csv;charset=utf-8," + [headers.join(","), ...rows.map((e) => e.join(","))].join("\n");
-    const encodedUri = encodeURI(csvContent);
+    const csvContent = [headers.join(","), ...rows.map((e) => e.join(","))].join("\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = window.URL.createObjectURL(blob);
     const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `GKCE_${effectiveBranch}_Defaulters_Below_75.csv`);
+    link.href = url;
+    link.download = `GKCE_${effectiveBranch}_Defaulters_Below_75.csv`;
     document.body.appendChild(link);
     link.click();
+    window.URL.revokeObjectURL(url);
     document.body.removeChild(link);
+    if (onToast) onToast(`Exported ${filteredDefaulters.length} defaulters to CSV!`);
   };
 
   // Download Official Word Document (.docx)
   const downloadDefaultersDocx = async () => {
     if (!token) return;
     try {
-      const res = await fetch(`/api/dashboard/export/docx?department=${effectiveBranch}&threshold=75`, {
+      if (onToast) onToast(`Generating Official Shortage Report (.docx) for ${effectiveBranch}...`);
+      const res = await fetch(apiUrl(`/api/dashboard/export/docx?department=${effectiveBranch}&threshold=75`), {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (!res.ok) throw new Error("Failed to export Word document");
@@ -172,8 +186,10 @@ export const BranchExplorer = ({
       a.click();
       window.URL.revokeObjectURL(url);
       document.body.removeChild(a);
+      if (onToast) onToast(`Official Word Report for ${effectiveBranch} downloaded!`);
     } catch (err) {
       console.error("Docx export error:", err);
+      if (onToast) onToast("Error generating Word document", "error");
     }
   };
 
@@ -258,6 +274,7 @@ export const BranchExplorer = ({
       <AttendanceGraph
         trendsData={trendsData}
         selectedDays={trendDays}
+        loading={loading}
         onDaysChange={setTrendDays}
       />
 
@@ -273,9 +290,12 @@ export const BranchExplorer = ({
 
         <div className="branch-sections-grid">
           {sections.map((sec) => {
+            const isSubmitted = Boolean(sec.isSubmitted ?? sec.todayStatus === "SUBMITTED");
+            const sectionStudents = sec.totalStudents ?? sec.enrolledCount ?? 0;
+            const teacherName = sec.teacherName || sec.facultyName || sec.faculty?.name || "Faculty In-Charge";
             const isGood = sec.attendanceRate >= 75;
             const isMed = sec.attendanceRate >= 60 && sec.attendanceRate < 75;
-            const rateColor = isGood ? "#059669" : isMed ? "#d97706" : "#dc2626";
+            const rateColor = isSubmitted ? (isGood ? "#059669" : isMed ? "#d97706" : "#dc2626") : "#64748b";
 
             return (
               <div key={sec.className} className="section-mini-card">
@@ -285,7 +305,7 @@ export const BranchExplorer = ({
                     <span className="sec-class-tag">{sec.className}</span>
                   </div>
                   <div className="sec-rate-badge" style={{ color: rateColor, backgroundColor: `${rateColor}15` }}>
-                    {sec.attendanceRate}%
+                    {isSubmitted ? `${sec.attendanceRate}%` : "--"}
                   </div>
                 </div>
 
@@ -293,23 +313,23 @@ export const BranchExplorer = ({
                   <div
                     className="sec-progress-fill"
                     style={{
-                      width: `${Math.min(100, Math.max(6, sec.attendanceRate))}%`,
+                      width: `${isSubmitted ? Math.min(100, Math.max(6, sec.attendanceRate)) : 0}%`,
                       backgroundColor: rateColor,
                     }}
                   ></div>
                 </div>
 
                 <div className="sec-meta-row">
-                  <span><strong>{sec.totalStudents}</strong> Students</span>
-                  <span><strong>{sec.presentCount}</strong> Present</span>
-                  <span><strong>{sec.absentCount}</strong> Absent</span>
+                  <span><strong>{sectionStudents}</strong> Students</span>
+                  <span><strong>{sec.presentCount || 0}</strong> Present</span>
+                  <span><strong>{sec.absentCount || 0}</strong> Absent</span>
                 </div>
 
                 <div className="sec-faculty-row">
                   <i className="fa-solid fa-user-tie"></i>
-                  <span>{sec.teacherName || "Faculty In-Charge"}</span>
-                  <span className={`sub-status-pill ${sec.isSubmitted ? "submitted" : "pending"}`}>
-                    {sec.isSubmitted ? "Submitted" : "Pending"}
+                  <span>{teacherName}</span>
+                  <span className={`sub-status-pill ${isSubmitted ? "submitted" : "pending"}`}>
+                    {isSubmitted ? "Submitted" : "Pending"}
                   </span>
                 </div>
               </div>
@@ -500,7 +520,7 @@ export const BranchExplorer = ({
                           {/* Trilingual Notice Trigger */}
                           <button
                             className="btn btn-warning-subtle btn-sm action-btn"
-                            title="Send Trilingual WhatsApp / SMS Notice (English, Telugu, Hindi)"
+                            title="Send Trilingual WhatsApp / SMS Notice (English, Telugu, Tamil)"
                             onClick={() =>
                               onOpenNotice &&
                               onOpenNotice({

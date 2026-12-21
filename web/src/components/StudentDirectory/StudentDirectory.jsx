@@ -26,10 +26,20 @@ export const StudentDirectory = ({
             <input
               type="text"
               className="search-input"
-              placeholder="Search Roll No or Name (e.g. 24F81A0532)..."
+              placeholder="Search Roll No, Name, or Class..."
               value={searchQuery}
               onChange={(e) => onSearchChange && onSearchChange(e.target.value)}
             />
+            {searchQuery && (
+              <button
+                type="button"
+                className="search-clear-btn"
+                onClick={() => onSearchChange && onSearchChange("")}
+                title="Clear search"
+              >
+                <i className="fa-solid fa-xmark"></i>
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -65,11 +75,14 @@ export const StudentDirectory = ({
               </tr>
             ) : (
               students.map((st) => {
-                const rate = st.attendanceRate !== undefined ? st.attendanceRate : 0;
-                const rateClass = rate >= 75 ? "safe" : rate >= 50 ? "warning" : "danger";
+                const studentId = st._id || st.id;
+                const total = st.totalClasses ?? st.totalConducted ?? 0;
+                const attended = st.attendedClasses ?? st.totalAttended ?? 0;
+                const rate = st.attendanceRate ?? st.percentage ?? 0;
+                const rateClass = total === 0 ? "warning" : rate >= 75 ? "safe" : rate >= 50 ? "warning" : "danger";
 
                 return (
-                  <tr key={st._id || st.rollNo}>
+                  <tr key={studentId || st.rollNo}>
                     <td>
                       <strong className="roll-number-code">{st.rollNo}</strong>
                     </td>
@@ -79,12 +92,14 @@ export const StudentDirectory = ({
                     <td>
                       <span className="student-class-text">{st.className}</span>
                     </td>
-                    <td>{st.totalClasses || 0}</td>
+                    <td>{total}</td>
                     <td>
-                      <strong style={{ color: "#059669" }}>{st.attendedClasses || 0}</strong>
+                      <strong style={{ color: "#059669" }}>{attended}</strong>
                     </td>
                     <td>
-                      <span className={`status-pill ${rateClass}`}>{rate}%</span>
+                      <span className={`status-pill ${rateClass}`}>
+                        {total > 0 ? `${rate}%` : "No sessions"}
+                      </span>
                     </td>
                     <td>
                       <a href={`tel:${st.parentPhone}`} className="parent-phone-link">
@@ -95,7 +110,7 @@ export const StudentDirectory = ({
                     <td>
                       <button
                         className="btn btn-outline btn-sm"
-                        onClick={() => onViewStudent && onViewStudent(st._id)}
+                        onClick={() => onViewStudent && studentId && onViewStudent(studentId)}
                       >
                         <i className="fa-solid fa-id-card"></i> View Profile
                       </button>

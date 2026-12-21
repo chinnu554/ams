@@ -4,7 +4,11 @@ import "./StudentModal.css";
 export const StudentModal = ({ student, onClose, onOpenNotice }) => {
   if (!student) return null;
 
-  const rate = student.attendanceRate !== undefined ? student.attendanceRate : 0;
+  const totalClasses = student.totalClasses ?? student.overallStats?.totalClasses ?? 0;
+  const attendedClasses = student.attendedClasses ?? student.overallStats?.classesAttended ?? 0;
+  const absentClasses = student.absentClasses ?? student.overallStats?.classesAbsent ?? 0;
+  const rate = student.attendanceRate ?? student.overallStats?.percentage ?? 0;
+  const history = student.history || [];
   const isSafe = rate >= 75;
 
   return (
@@ -45,22 +49,22 @@ export const StudentModal = ({ student, onClose, onOpenNotice }) => {
           <div className="modal-metrics-grid">
             <div className="modal-metric-card">
               <span className="label">TOTAL CONDUCTED</span>
-              <div className="value total">{student.totalClasses || 0}</div>
+              <div className="value total">{totalClasses}</div>
             </div>
             <div className="modal-metric-card">
               <span className="label">PRESENT</span>
-              <div className="value present">{student.attendedClasses || 0}</div>
+              <div className="value present">{attendedClasses}</div>
             </div>
             <div className="modal-metric-card">
               <span className="label">MISSED / ABSENT</span>
-              <div className="value absent">{student.absentClasses || 0}</div>
+              <div className="value absent">{absentClasses}</div>
             </div>
           </div>
 
           {/* Recent Attendance Entries */}
           <div className="modal-history-section">
             <h4 className="modal-history-title">Recent Attendance Log</h4>
-            {!student.history || student.history.length === 0 ? (
+            {history.length === 0 ? (
               <p className="modal-history-empty">
                 No individual session logs found for this student.
               </p>
@@ -74,8 +78,8 @@ export const StudentModal = ({ student, onClose, onOpenNotice }) => {
                     </tr>
                   </thead>
                   <tbody>
-                    {student.history.map((h, i) => (
-                      <tr key={i}>
+                    {history.map((h, i) => (
+                      <tr key={`${h.date}-${i}`}>
                         <td>{h.date}</td>
                         <td>
                           <span

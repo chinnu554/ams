@@ -19,15 +19,22 @@ import { StudentCard } from "../components/StudentCard.js";
 import { StudentFormModal } from "../components/StudentFormModal.js";
 import { ClassPickerModal } from "../components/ClassPickerModal.js";
 import { EmptyState } from "../components/EmptyState.js";
+import {
+  createClassHeaderPressHandler,
+  getAssignedClassName,
+  isTeacherClassLocked,
+} from "../utils/classAccess.js";
 
 export const StudentsScreen = () => {
   const { token, role, user } = useAuth();
-  const { success, error } = useToast();
+  const { success, error, info } = useToast();
   const isAdmin = role === "admin";
   const isHod = role === "hod";
+  const isClassLocked = isTeacherClassLocked(user, role);
+  const assignedClass = getAssignedClassName(user);
 
   const [students, setStudents] = useState([]);
-  const [selectedClass, setSelectedClass] = useState("");
+  const [selectedClass, setSelectedClass] = useState(() => (isClassLocked ? assignedClass : ""));
   const [searchQuery, setSearchQuery] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -38,9 +45,22 @@ export const StudentsScreen = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [showClassModal, setShowClassModal] = useState(false);
 
+  useEffect(() => {
+    if (isClassLocked) {
+      setSelectedClass(assignedClass);
+      setShowClassModal(false);
+    }
+  }, [isClassLocked, assignedClass]);
+
   const fetchStudents = useCallback(
     async (isPullRefresh = false) => {
       if (!token) return;
+      if (isClassLocked && !assignedClass) {
+        setStudents([]);
+        setIsLoading(false);
+        setIsRefreshing(false);
+        return;
+      }
       if (isPullRefresh) setIsRefreshing(true);
       else setIsLoading(true);
 
@@ -108,8 +128,14 @@ export const StudentsScreen = () => {
       <Header
         title="Student Directory"
         subtitle={`${students.length} active students registered`}
-        selectedClass={selectedClass || "All Classes"}
-        onClassPress={() => setShowClassModal(true)}
+        selectedClass={selectedClass || (isClassLocked ? "No Class" : "All Classes")}
+        isClassLocked={isClassLocked}
+        onClassPress={createClassHeaderPressHandler({
+          isClassLocked,
+          assignedClass,
+          info,
+          onOpenPicker: () => setShowClassModal(true),
+        })}
       />
 
       {/* Filter & Search Bar */}
@@ -130,7 +156,7 @@ export const StudentsScreen = () => {
           ) : null}
         </View>
 
-        {selectedClass ? (
+        {selectedClass && !isClassLocked ? (
           <View style={styles.filterChipRow}>
             <View style={styles.activeFilterChip}>
               <Text style={styles.activeFilterText}>Filtered: {selectedClass}</Text>
@@ -195,12 +221,14 @@ export const StudentsScreen = () => {
       )}
 
       {/* Class Selector Modal */}
-      <ClassPickerModal
-        visible={showClassModal}
-        currentClass={selectedClass || "CSE_1_A"}
-        onSelectClass={setSelectedClass}
-        onClose={() => setShowClassModal(false)}
-      />
+      {!isClassLocked && (
+        <ClassPickerModal
+          visible={showClassModal}
+          currentClass={selectedClass || "CSE_1_A"}
+          onSelectClass={setSelectedClass}
+          onClose={() => setShowClassModal(false)}
+        />
+      )}
 
       {/* Student Form Modal (Add / Edit) */}
       <StudentFormModal

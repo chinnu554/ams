@@ -8,6 +8,7 @@ export const errorHandler = (error, _req, res, _next) => {
   const statusCode = error.statusCode || 500;
   res.status(statusCode).json({
     success: false,
+    ...(error.errorCode ? { errorCode: error.errorCode } : {}),
     message: error.message || "Server error",
   });
 };

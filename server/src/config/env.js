@@ -37,6 +37,8 @@ const envSchema = z.object({
   META_WHATSAPP_API_VERSION: z.string().default("v20.0"),
   NOTIFICATION_RETRY_LIMIT: z.coerce.number().default(3),
   NOTIFICATION_RETRY_INTERVAL_MS: z.coerce.number().default(10 * 60 * 1000),
+  FIREBASE_SERVICE_ACCOUNT_PATH: z.string().default("configs/firebase-service-account.json"),
+  FIREBASE_SERVICE_ACCOUNT_JSON: z.string().optional().default(""),
 });
 
 export const env = envSchema.parse(rawEnv);

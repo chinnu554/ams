@@ -3,7 +3,7 @@ import AttendanceSubmission from "../models/AttendanceSubmission.js";
 import Teacher from "../models/Teacher.js";
 import Hod from "../models/Hod.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
-import { getMonthlySheetBuffer } from "../services/excelService.js";
+import { getDepartmentExcelBuffer } from "../services/excelService.js";
 import { generateDefaultersDocx } from "../services/docExportService.js";
 
 const getTodayString = () => new Date().toISOString().slice(0, 10);
@@ -18,6 +18,17 @@ const parseClassName = (className = "") => {
     year: parseInt(parts[1], 10) || 1,
     section: parts[2] || "A",
   };
+};
+
+/**
+ * Builds a combined regex filter on className from department, year, and section.
+ */
+const buildClassFilter = ({ department = "ALL", year, section } = {}) => {
+  const branchPattern = department && department !== "ALL" ? department : "[A-Z]+";
+  const yearPattern = year ? String(year) : "[0-9]+";
+  const sectionPattern = section ? String(section) : "[A-Z0-9]+";
+  if (department === "ALL" && !year && !section) return null;
+  return new RegExp(`^${branchPattern}_${yearPattern}_${sectionPattern}$`, "i");
 };
 
 /**
@@ -108,7 +119,7 @@ export const getOverview = asyncHandler(async (req, res) => {
   let defaultersCount = 0;
   let criticalCount = 0;
   Object.values(studentAttendanceMap).forEach((st) => {
-    if (st.held >= 3) {
+    if (st.held >= 1) {
       const pct = (st.attended / st.held) * 100;
       if (pct < 75) defaultersCount++;
       if (pct < 50) criticalCount++;
@@ -157,9 +168,15 @@ export const getOverview = asyncHandler(async (req, res) => {
 export const getDepartmentStats = asyncHandler(async (req, res) => {
   const targetDate = req.query.date || getTodayString();
   const currentMonthPrefix = targetDate.slice(0, 7);
+  const hodDept = req.user.role === "hod" && req.user.department ? req.user.department.toUpperCase() : null;
+
+  const studentFilter = { isActive: true };
+  if (hodDept) {
+    studentFilter.className = new RegExp(`^${hodDept}_`, "i");
+  }
 
   const [students, hods, todaySubmissions, monthlySubmissions] = await Promise.all([
-    Student.find({ isActive: true }).select("className"),
+    Student.find(studentFilter).select("className"),
     Hod.find({ isActive: true }).select("name email department"),
     AttendanceSubmission.find({ date: targetDate }),
     AttendanceSubmission.find({ date: new RegExp(`^${currentMonthPrefix}`) }),
@@ -243,11 +260,9 @@ export const getSectionsList = asyncHandler(async (req, res) => {
   }
 
   const studentFilter = { isActive: true };
-  if (department !== "ALL") {
-    studentFilter.className = new RegExp(`^${department}_`, "i");
-  }
-  if (year) {
-    studentFilter.className = new RegExp(`^[A-Z]+_${year}_`, "i");
+  const classRegex = buildClassFilter({ department, year });
+  if (classRegex) {
+    studentFilter.className = classRegex;
   }
 
   const [students, teachers, todaySubmissions, monthlySubmissions] = await Promise.all([
@@ -309,16 +324,24 @@ export const getSectionsList = asyncHandler(async (req, res) => {
     });
     const monthlyAverage = mTotal > 0 ? Math.round((mPresent / mTotal) * 1000) / 10 : attendanceRate;
 
+    const facultyName = faculty ? faculty.name : "Not Assigned";
+    const facultyEmail = faculty ? faculty.email : "";
+
     return {
       className: sec.className,
       branch: sec.branch,
       year: sec.year,
       section: sec.section,
       enrolledCount: sec.enrolledCount,
+      totalStudents: sec.enrolledCount,
       faculty: {
-        name: faculty ? faculty.name : "Not Assigned",
-        email: faculty ? faculty.email : "",
+        name: facultyName,
+        email: facultyEmail,
       },
+      facultyName,
+      facultyEmail,
+      teacherName: facultyName,
+      isSubmitted,
       todayStatus: isSubmitted ? "SUBMITTED" : "PENDING",
       submittedAt: todaySub ? todaySub.createdAt : null,
       presentCount: isSubmitted ? presentCount : 0,
@@ -433,17 +456,16 @@ export const getSectionDetails = asyncHandler(async (req, res) => {
  * GET /api/dashboard/students?department=CSE&status=below75&search=Aarav&page=1&limit=20
  */
 export const getStudentsDirectory = asyncHandler(async (req, res) => {
-  const { department = "ALL", year, section, status = "all", search = "", page = 1, limit = 50 } = req.query;
+  let { department = "ALL", year, section, status = "all", search = "", page = 1, limit = 500 } = req.query;
+
+  if (req.user.role === "hod" && req.user.department) {
+    department = req.user.department;
+  }
 
   const query = { isActive: true };
-  if (department !== "ALL") {
-    query.className = new RegExp(`^${department}_`, "i");
-  }
-  if (year) {
-    query.className = new RegExp(`^[A-Z]+_${year}_`, "i");
-  }
-  if (section) {
-    query.className = new RegExp(`^[A-Z]+_[0-9]+_${section}$`, "i");
+  const classRegex = buildClassFilter({ department, year, section });
+  if (classRegex) {
+    query.className = classRegex;
   }
   if (search.trim()) {
     const sRegex = new RegExp(search.trim(), "i");
@@ -470,14 +492,17 @@ export const getStudentsDirectory = asyncHandler(async (req, res) => {
   let processed = students.map((st) => {
     const sId = String(st._id);
     const stats = statsMap[sId] || { conducted: 0, attended: 0 };
-    const percentage = stats.conducted > 0 ? Math.round((stats.attended / stats.conducted) * 1000) / 10 : 100;
+    const percentage = stats.conducted > 0 ? Math.round((stats.attended / stats.conducted) * 1000) / 10 : 0;
     const parsed = parseClassName(st.className);
 
     let statusCategory = "GOOD";
-    if (percentage < 65) statusCategory = "CRITICAL";
-    else if (percentage < 75) statusCategory = "SHORTAGE";
+    if (stats.conducted > 0) {
+      if (percentage < 65) statusCategory = "CRITICAL";
+      else if (percentage < 75) statusCategory = "SHORTAGE";
+    }
 
     return {
+      _id: st._id,
       id: st._id,
       rollNo: st.rollNo,
       name: st.name,
@@ -488,7 +513,11 @@ export const getStudentsDirectory = asyncHandler(async (req, res) => {
       parentPhone: st.parentPhone,
       totalConducted: stats.conducted,
       totalAttended: stats.attended,
+      totalClasses: stats.conducted,
+      attendedClasses: stats.attended,
+      absentClasses: stats.conducted - stats.attended,
       percentage,
+      attendanceRate: percentage,
       statusCategory,
     };
   });
@@ -541,11 +570,18 @@ export const getStudentProfile = asyncHandler(async (req, res) => {
   let classesAttended = 0;
   const monthlyMap = {};
   const recentAbsences = [];
+  const history = [];
 
   submissions.forEach((sub) => {
     const entry = sub.entries.find((e) => String(e.student) === String(student._id));
     if (entry) {
       totalClasses++;
+      history.push({
+        date: sub.date,
+        status: entry.status,
+        className: sub.className,
+        recordedBy: sub.teacher ? sub.teacher.name : "Faculty",
+      });
       if (entry.status === "P") classesAttended++;
       else {
         recentAbsences.push({
@@ -573,6 +609,7 @@ export const getStudentProfile = asyncHandler(async (req, res) => {
   });
 
   const percentage = totalClasses > 0 ? Math.round((classesAttended / totalClasses) * 1000) / 10 : 0;
+  const classesAbsent = totalClasses - classesAttended;
   const monthlyBreakdown = Object.values(monthlyMap).map((m) => ({
     ...m,
     percent: m.total > 0 ? Math.round((m.attended / m.total) * 1000) / 10 : 0,
@@ -583,6 +620,7 @@ export const getStudentProfile = asyncHandler(async (req, res) => {
   res.json({
     success: true,
     student: {
+      _id: student._id,
       id: student._id,
       name: student.name,
       rollNo: student.rollNo,
@@ -591,10 +629,15 @@ export const getStudentProfile = asyncHandler(async (req, res) => {
       year: parsed.year,
       section: parsed.section,
       parentPhone: student.parentPhone,
+      totalClasses,
+      attendedClasses: classesAttended,
+      absentClasses: classesAbsent,
+      attendanceRate: percentage,
+      history: history.slice(0, 30),
       overallStats: {
         totalClasses,
         classesAttended,
-        classesAbsent: totalClasses - classesAttended,
+        classesAbsent,
         percentage,
         status: percentage >= 75 ? "GOOD" : percentage >= 65 ? "SHORTAGE" : "CRITICAL",
       },
@@ -617,9 +660,8 @@ export const getDefaulters = asyncHandler(async (req, res) => {
   }
 
   const query = { isActive: true };
-  if (department !== "ALL") query.className = new RegExp(`^${department}_`, "i");
-  if (year) query.className = new RegExp(`^[A-Z]+_${year}_`, "i");
-  if (section) query.className = new RegExp(`^[A-Z]+_[0-9]+_${section}$`, "i");
+  const classRegex = buildClassFilter({ department, year, section });
+  if (classRegex) query.className = classRegex;
 
   const [students, allSubmissions] = await Promise.all([
     Student.find(query).lean(),
@@ -640,7 +682,7 @@ export const getDefaulters = asyncHandler(async (req, res) => {
   students.forEach((st) => {
     const sId = String(st._id);
     const stats = statsMap[sId] || { held: 0, attended: 0 };
-    if (stats.held >= 3) {
+    if (stats.held >= 1) {
       const pct = Math.round((stats.attended / stats.held) * 1000) / 10;
       if (pct < threshold) {
         // Formula: x = ceil((0.75 * N - P) / 0.25) = ceil(3N - 4P)
@@ -697,7 +739,7 @@ export const getFacultyCompliance = asyncHandler(async (req, res) => {
     AttendanceSubmission.find({ date: targetDate }),
   ]);
 
-  const facultyList = distinctClasses.map((cName) => {
+  const facultyList = distinctClasses.sort().map((cName) => {
     const parsed = parseClassName(cName);
     const teacher = teachers.find(
       (t) =>
@@ -715,14 +757,24 @@ export const getFacultyCompliance = asyncHandler(async (req, res) => {
       presentRate = total > 0 ? Math.round((p / total) * 1000) / 10 : 0;
     }
 
+    const facultyName = teacher ? teacher.name : "Not Assigned";
+    const facultyEmail = teacher ? teacher.email : "";
+    const isSubmitted = Boolean(sub);
+
     return {
+      _id: teacher ? `${teacher._id}_${cName}` : cName,
       className: cName,
+      assignedClass: cName,
       branch: parsed.branch,
       year: parsed.year,
       section: parsed.section,
-      facultyName: teacher ? teacher.name : "Not Assigned",
-      facultyEmail: teacher ? teacher.email : "",
-      status: sub ? "SUBMITTED" : "PENDING",
+      name: facultyName,
+      email: facultyEmail,
+      facultyName,
+      facultyEmail,
+      isSubmitted,
+      submittedAt: sub ? sub.createdAt : null,
+      status: isSubmitted ? "SUBMITTED" : "PENDING",
       submissionTime: sub ? new Date(sub.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : null,
       presentRate,
     };
@@ -748,17 +800,20 @@ export const getFacultyCompliance = asyncHandler(async (req, res) => {
  */
 export const getAttendanceTrends = asyncHandler(async (req, res) => {
   const days = parseInt(req.query.days, 10) || 14;
+  const endDateStr = req.query.date || getTodayString();
   let { department = "ALL" } = req.query;
 
   if (req.user.role === "hod" && req.user.department) {
     department = req.user.department;
   }
 
-  // Generate date list backwards from today
+  // Generate date list backwards from endDateStr using UTC date arithmetic
   const dates = [];
+  const baseDate = new Date(`${endDateStr}T00:00:00.000Z`);
+  const safeBase = Number.isNaN(baseDate.getTime()) ? new Date() : baseDate;
   for (let i = days - 1; i >= 0; i--) {
-    const d = new Date();
-    d.setDate(d.getDate() - i);
+    const d = new Date(safeBase.getTime());
+    d.setUTCDate(d.getUTCDate() - i);
     dates.push(d.toISOString().slice(0, 10));
   }
 
@@ -785,8 +840,8 @@ export const getAttendanceTrends = asyncHandler(async (req, res) => {
   const dayOfWeekStats = { Mon: [], Tue: [], Wed: [], Thu: [], Fri: [], Sat: [] };
 
   const trend = dates.map((dStr) => {
-    const dObj = new Date(dStr);
-    const dayName = dayNames[dObj.getDay()];
+    const dObj = new Date(`${dStr}T00:00:00.000Z`);
+    const dayName = dayNames[dObj.getUTCDay()];
     const stat = dayMap[dStr];
     const absent = Math.max(0, stat.total - stat.present);
     const attendanceRate = stat.total > 0 ? Math.round((stat.present / stat.total) * 1000) / 10 : 0;
@@ -819,21 +874,31 @@ export const getAttendanceTrends = asyncHandler(async (req, res) => {
 
 /**
  * 10. Consolidated Excel Export
- * GET /api/dashboard/export/excel?className=CSE_1_A&date=YYYY-MM-DD
+ * GET /api/dashboard/export/excel?department=ALL&month=YYYY-MM&className=CSE_1_A&date=YYYY-MM-DD
  */
 export const exportExcel = asyncHandler(async (req, res) => {
-  const { className = "CSE_1_A", date = getTodayString() } = req.query;
+  let { className, department = "ALL", date, month } = req.query;
 
-  const buffer = await getMonthlySheetBuffer({ className, date });
+  if (req.user.role === "hod" && req.user.department) {
+    department = req.user.department;
+    if (className && !className.toUpperCase().startsWith(`${department.toUpperCase()}_`)) {
+      className = undefined;
+    }
+  }
+
+  const targetDate = date || (month ? `${month}-01` : getTodayString());
+  const buffer = await getDepartmentExcelBuffer({ department, className, date: targetDate });
   if (!buffer) {
-    const error = new Error(`Unable to generate Excel sheet for ${className}`);
+    const error = new Error(`No attendance register data available for ${className || department}`);
     error.statusCode = 404;
     throw error;
   }
 
+  const label = className || (department === "ALL" ? "All_Departments" : department);
+  const monthTag = targetDate.slice(0, 7);
   res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-  res.setHeader("Content-Disposition", `attachment; filename=GKCE_${className}_Register.xlsx`);
-  res.send(buffer);
+  res.setHeader("Content-Disposition", `attachment; filename="GKCE_${label}_${monthTag}_Register.xlsx"`);
+  res.send(Buffer.from(buffer));
 });
 
 /**
@@ -849,9 +914,8 @@ export const exportDefaultersDocument = asyncHandler(async (req, res) => {
   }
 
   const query = { isActive: true };
-  if (department !== "ALL") query.className = new RegExp(`^${department}_`, "i");
-  if (year) query.className = new RegExp(`^[A-Z]+_${year}_`, "i");
-  if (section) query.className = new RegExp(`^[A-Z]+_[0-9]+_${section}$`, "i");
+  const classRegex = buildClassFilter({ department, year, section });
+  if (classRegex) query.className = classRegex;
 
   const [students, allSubmissions] = await Promise.all([
     Student.find(query).lean(),

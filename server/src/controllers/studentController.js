@@ -2,6 +2,7 @@ import { z } from "zod";
 import Student from "../models/Student.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { logAudit } from "../services/auditService.js";
+import { resolveClassAccess } from "../utils/classAccess.js";
 
 const phoneRegex = /^\+?[1-9]\d{9,14}$/;
 
@@ -27,8 +28,13 @@ export const listStudentsSchema = z.object({
 
 export const listStudents = asyncHandler(async (req, res) => {
   const { className, search } = req.query;
+  const scopedClassName = resolveClassAccess({
+    user: req.user,
+    requestedClassName: className,
+    requireClass: false,
+  });
   const filter = { isActive: true };
-  if (className) filter.className = className;
+  if (scopedClassName) filter.className = scopedClassName;
   if (search) {
     filter.$or = [
       { name: new RegExp(search, "i") },

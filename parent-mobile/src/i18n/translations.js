@@ -18,29 +18,34 @@ export const translations = {
 
     // Authentication / Login (Username + Mobile + Password)
     loginTitle: "Parent Login",
-    loginSubtitle: "Sign in with your registered mobile number and password to check your child's daily attendance.",
-    usernameLabel: "Student Roll No / Username",
-    usernamePlaceholder: "e.g. 25F8A0521 (Optional)",
+    loginSubtitle: "Step 1: Verify student Roll No, registered mobile number & SIM. Step 2: Enter password.",
+    usernameLabel: "Student Roll No",
+    usernamePlaceholder: "e.g. 24F81A0531",
     phoneLabel: "Registered Mobile Number",
     phonePlaceholder: "e.g. 8019797340",
     passwordLabel: "Password",
     passwordPlaceholder: "Enter your password",
+    verifyBtn: "Verify Roll No & Mobile",
+    verifying: "Verifying details & SIM...",
+    verifiedBannerTitle: "Roll No & Parent Number Matched",
+    changeDetails: "Change",
     loginBtn: "Sign In to Portal",
     loggingIn: "Signing in...",
     showPassword: "Show",
     hidePassword: "Hide",
     demoFillBtn: "Quick Fill Demo Credentials",
-    defaultPasswordHint: "Default password: Parent@123 or student Roll Number",
+    defaultPasswordHint: "Default password: Parent@123",
     registeredStudents: "Registered Student(s)",
+    invalidRollNo: "Please enter the student Roll Number",
     invalidPhone: "Please enter a valid 10-digit mobile number",
     invalidPassword: "Please enter your password",
     loginSuccess: "Signed in successfully!",
     securityNoticeTitle: "Safe & Private Parent Access",
     securityNoticeDesc: "Your child's attendance is securely monitored. Only authorized parents have access.",
 
-    // Unauthorized device error
-    unauthorizedDeviceTitle: "Device Access Blocked",
-    unauthorizedDeviceSubtitle: "Hardware Binding Protection",
+    // SIM / Verification error
+    unauthorizedDeviceTitle: "SIM Verification Failed",
+    unauthorizedDeviceSubtitle: "Registered Parent Number Check",
     unauthorizedDeviceDismiss: "Dismiss Alert",
 
     // Home / Student Info
@@ -74,6 +79,8 @@ export const translations = {
     standingGood: "SAFE (Exam Eligible)",
     standingWarning: "SHORTAGE WARNING",
     standingCritical: "CRITICAL SHORTAGE",
+    standingNoData: "NO SESSIONS YET",
+    statusNoDataMessage: "Attendance has not been recorded yet for this class.",
     statusGoodMessage: "Attendance is above the mandatory 75% threshold required for University Examinations.",
     statusWarningMessage: "Attendance has dropped below 75%! Student must attend the next {count} classes without missing.",
     statusCriticalMessage: "Critical shortage! Student must attend {count} classes immediately and parent should meet the HOD.",
@@ -134,6 +141,15 @@ export const translations = {
     refreshing: "Refreshing attendance...",
     noRecordsFound: "No attendance records found for this student.",
     loadingData: "Loading your child's attendance...",
+
+    // Notifications
+    notificationsTitle: "Absence Alerts",
+    notificationsUnread: "{count} unread absence alert(s)",
+    notificationsAllCaughtUp: "All caught up",
+    notificationsTapToView: "Tap to view attendance alerts",
+    markAllRead: "Mark all read",
+    noNotificationsTitle: "No Absence Alerts",
+    noNotificationsDesc: "Real-time absence alerts will appear here whenever your child is marked absent.",
   },
 
   te: {
@@ -155,29 +171,34 @@ export const translations = {
 
     // Authentication / Login (Username + Mobile + Password)
     loginTitle: "తల్లిదండ్రుల లాగిన్",
-    loginSubtitle: "మీ బిడ్డ రోజువారీ హాజరు చూడటానికి మీ మొబైల్ నంబర్ మరియు పాస్‌వర్డ్‌తో లాగిన్ అవ్వండి.",
-    usernameLabel: "విద్యార్థి రోల్ నంబర్ / యూజర్‌నేమ్",
-    usernamePlaceholder: "ఉదా: 25F8A0521 (ఆప్షనల్)",
+    loginSubtitle: "దశ 1: రోల్ నంబర్, మొబైల్ నంబర్ & SIM నిర్ధారించండి. దశ 2: పాస్‌వర్డ్ నమోదు చేయండి.",
+    usernameLabel: "విద్యార్థి రోల్ నంబర్",
+    usernamePlaceholder: "ఉదా: 24F81A0531",
     phoneLabel: "నమోదైన మొబైల్ నంబర్",
     phonePlaceholder: "10 అంకెల మొబైల్ నంబర్ నమోదు చేయండి",
     passwordLabel: "పాస్‌వర్డ్",
     passwordPlaceholder: "పాస్‌వర్డ్ నమోదు చేయండి",
+    verifyBtn: "రోల్ నంబర్ & మొబైల్ నిర్ధారించండి",
+    verifying: "వివరాలు & SIM తనిఖీ అవుతున్నాయి...",
+    verifiedBannerTitle: "రోల్ నంబర్ & మొబైల్ నంబర్ సరిపోలాయి",
+    changeDetails: "మార్చండి",
     loginBtn: "పోర్టల్‌లోకి లాగిన్ అవ్వండి",
     loggingIn: "లాగిన్ అవుతున్నాము...",
     showPassword: "చూపించు",
     hidePassword: "దాచు",
     demoFillBtn: "డెమో వివరాలను నింపండి (Demo Login)",
-    defaultPasswordHint: "డిఫాల్ట్ పాస్‌వర్డ్: Parent@123 లేదా రోల్ నంబర్",
+    defaultPasswordHint: "డిఫాల్ట్ పాస్‌వర్డ్: Parent@123",
     registeredStudents: "నమోదైన విద్యార్థి / పిల్లలు",
+    invalidRollNo: "దయచేసి విద్యార్థి రోల్ నంబర్ నమోదు చేయండి",
     invalidPhone: "దయచేసి సరైన 10 అంకెల మొబైల్ నంబర్ నమోదు చేయండి",
     invalidPassword: "దయచేసి పాస్‌వర్డ్ నమోదు చేయండి",
     loginSuccess: "లాగిన్ విజయవంతమైంది!",
     securityNoticeTitle: "తల్లిదండ్రులకు పూర్తి రక్షణ",
-    securityNoticeDesc: "ఈ యాప్ మీ ఫోన్‌కు మాత్రమే అనుసంధానించబడింది. విద్యార్థులు వేరే ఫోన్ల నుండి లాగిన్ చేయలేరు.",
+    securityNoticeDesc: "రోల్ నంబర్, రిజిస్టర్డ్ మొబైల్ నంబర్ మరియు SIM నిర్ధారణ ద్వారా రక్షించబడింది.",
 
-    // Unauthorized device error
-    unauthorizedDeviceTitle: "వేరే ఫోన్ నుండి ప్రవేశం నిరాకరించబడింది",
-    unauthorizedDeviceSubtitle: "డివైస్ భద్రతా రక్షణ",
+    // SIM / Verification error
+    unauthorizedDeviceTitle: "SIM నిర్ధారణ విఫలమైంది",
+    unauthorizedDeviceSubtitle: "నమోదైన తల్లిదండ్రుల నంబర్ తనిఖీ",
     unauthorizedDeviceDismiss: "సరే (Dismiss)",
 
     // Home / Student Info
@@ -211,6 +232,8 @@ export const translations = {
     standingGood: "సురక్షితం (పరీక్షలకు అర్హులు)",
     standingWarning: "హెచ్చరిక (హాజరు తక్కువ)",
     standingCritical: "ప్రమాదకరం (వెంటనే కలవండి)",
+    standingNoData: "హాజరు ఇంకా నమోదు కాలేదు",
+    statusNoDataMessage: "ఈ తరగతికి హాజరు ఇంకా నమోదు చేయబడలేదు.",
     statusGoodMessage: "హాజరు 75% పైన ఉంది. యూనివర్సిటీ నిబంధనల ప్రకారం పరీక్షలు రాయడానికి అర్హత ఉంది.",
     statusWarningMessage: "హాజరు 75% కంటే తగ్గింది! 75% చేరుకోవడానికి రాబోయే {count} క్లాసులకు తప్పక హాజరు కావాలి.",
     statusCriticalMessage: "హాజరు చాలా తక్కువగా ఉంది! వెంటనే {count} క్లాసులకు హాజరు కావాలి మరియు HOD గారిని కలవండి.",
@@ -271,6 +294,15 @@ export const translations = {
     refreshing: "సమాచారం అప్‌డేట్ అవుతోంది...",
     noRecordsFound: "ఈ విద్యార్థికి హాజరు రికార్డులు కనిపించలేదు.",
     loadingData: "హాజరు వివరాలు లోడ్ అవుతున్నాయి...",
+
+    // Notifications
+    notificationsTitle: "గైర్హాజరు హెచ్చరికలు",
+    notificationsUnread: "{count} చదవని గైర్హాజరు సందేశాలు",
+    notificationsAllCaughtUp: "అన్నీ చదివారు",
+    notificationsTapToView: "హెచ్చరికలు చూడటానికి నొక్కండి",
+    markAllRead: "అన్నీ చదివినట్లు గుర్తించు",
+    noNotificationsTitle: "గైర్హాజరు హెచ్చరికలు లేవు",
+    noNotificationsDesc: "మీ బిడ్డ గైర్హాజరైనప్పుడు వెంటనే ఇక్కడ నోటిఫికేషన్ కనిపిస్తుంది.",
   },
 
   ta: {
@@ -292,29 +324,34 @@ export const translations = {
 
     // Authentication / Login (Username + Mobile + Password)
     loginTitle: "பெற்றோர் உள்நுழைவு",
-    loginSubtitle: "உங்கள் பிள்ளையின் தினசரி வருகையை பார்க்க உங்கள் மொபைல் எண் மற்றும் கடவுச்சொல் கொண்டு உள்நுழையவும்.",
-    usernameLabel: "மாணவர் ரோல் எண் / பயனர்பெயர்",
-    usernamePlaceholder: "எ.கா: 25F8A0521 (விருப்பமானது)",
+    loginSubtitle: "படி 1: ரோல் எண், மொபைல் எண் & SIM சரிபார்க்கவும். படி 2: கடவுச்சொல்லை உள்ளிடவும்.",
+    usernameLabel: "மாணவர் ரோல் எண்",
+    usernamePlaceholder: "எ.கா: 24F81A0531",
     phoneLabel: "பதிவு செய்யப்பட்ட மொபைல் எண்",
     phonePlaceholder: "10 இலக்க மொபைல் எண்ணை உள்ளிடவும்",
     passwordLabel: "கடவுச்சொல் (Password)",
     passwordPlaceholder: "கடவுச்சொல்லை உள்ளிடவும்",
+    verifyBtn: "ரோல் எண் & மொபைலை சரிபார்க்கவும்",
+    verifying: "விவரங்கள் & SIM சரிபார்க்கப்படுகிறது...",
+    verifiedBannerTitle: "ரோல் எண் & மொபைல் எண் பொருந்தியது",
+    changeDetails: "மாற்று",
     loginBtn: "போர்ட்டலில் உள்நுழையவும்",
     loggingIn: "உள்நுழைகிறது...",
     showPassword: "காட்டு",
     hidePassword: "மறை",
     demoFillBtn: "டெமோ விவரங்களை நிரப்பவும்",
-    defaultPasswordHint: "இயல்புநிலை கடவுச்சொல்: Parent@123 அல்லது ரோல் எண்",
+    defaultPasswordHint: "இயல்புநிலை கடவுச்சொல்: Parent@123",
     registeredStudents: "பதிவு செய்யப்பட்ட மாணவர்(கள்)",
+    invalidRollNo: "மாணவர் ரோல் எண்ணை உள்ளிடவும்",
     invalidPhone: "சரியான 10 இலக்க மொபைல் எண்ணை உள்ளிடவும்",
     invalidPassword: "தயவுசெய்து கடவுச்சொல்லை உள்ளிடவும்",
     loginSuccess: "வெற்றிகரமாக உள்நுழைந்தது!",
     securityNoticeTitle: "பெற்றோருக்கான பாதுகாப்பு",
     securityNoticeDesc: "உங்கள் குழந்தையின் வருகை பாதுகாப்பாக கண்காணிக்கப்படுகிறது. பெற்றோருக்கு மட்டுமே அனுமதி.",
 
-    // Unauthorized device error
-    unauthorizedDeviceTitle: "சாதன அணுகல் தடுக்கப்பட்டது",
-    unauthorizedDeviceSubtitle: "சாதன பாதுகாப்பு",
+    // SIM / Verification error
+    unauthorizedDeviceTitle: "SIM சரிபார்ப்பு தோல்வி",
+    unauthorizedDeviceSubtitle: "பதிவு செய்யப்பட்ட பெற்றோர் எண் சோதனை",
     unauthorizedDeviceDismiss: "சரி (Dismiss)",
 
     // Home / Student Info
@@ -348,6 +385,8 @@ export const translations = {
     standingGood: "பாதுகாப்பானது (தேர்வுக்கு தகுதி)",
     standingWarning: "வருகை குறைவு எச்சரிக்கை",
     standingCritical: "மிகக் குறைவு (உடனடியாக சந்திக்கவும்)",
+    standingNoData: "வருகை இன்னும் பதிவு செய்யப்படவில்லை",
+    statusNoDataMessage: "இந்த வகுப்பிற்கு வருகை இன்னும் பதிவு செய்யப்படவில்லை.",
     statusGoodMessage: "வருகை 75% மேல் உள்ளது. பல்கலைக்கழக விதிகளின்படி தேர்வு எழுத தகுதி உண்டு.",
     statusWarningMessage: "வருகை 75% க்குக் கீழே குறைந்துள்ளது! அடுத்த {count} வகுப்புகளுக்கு தவறாமல் வர வேண்டும்.",
     statusCriticalMessage: "வருகை மிகக் குறைவாக உள்ளது! உடனடியாக {count} வகுப்புகளுக்கு வர வேண்டும் மற்றும் HOD-ஐ சந்திக்கவும்.",
@@ -408,5 +447,14 @@ export const translations = {
     refreshing: "தகவல் புதுப்பிக்கப்படுகிறது...",
     noRecordsFound: "இந்த மாணவருக்கு வருகை பதிவுகள் எதுவும் கிடைக்கவில்லை.",
     loadingData: "வருகை விவரங்கள் ஏற்றப்படுகின்றன...",
+
+    // Notifications
+    notificationsTitle: "வருகை இல்லாத அறிவிப்புகள்",
+    notificationsUnread: "{count} படிக்காத அறிவிப்பு(கள்)",
+    notificationsAllCaughtUp: "அனைத்தும் படிக்கப்பட்டது",
+    notificationsTapToView: "அறிவிப்புகளைப் பார்க்க தட்டவும்",
+    markAllRead: "அனைத்தையும் படித்ததாகக் குறி",
+    noNotificationsTitle: "அறிவிப்புகள் இல்லை",
+    noNotificationsDesc: "உங்கள் பிள்ளை வராதபோது உடனடி அறிவிப்புகள் இங்கே தோன்றும்.",
   },
 };

@@ -12,6 +12,7 @@ export const SiteDashboard = ({
   facultyStatus = [],
   trendsData,
   selectedDays = 14,
+  loading = false,
   onDaysChange,
   onNavigateTab,
   onSendReminder,
@@ -19,7 +20,9 @@ export const SiteDashboard = ({
   onExportDocx,
   onViewStudent,
 }) => {
-  const pendingFaculty = facultyStatus.filter((f) => !f.isSubmitted);
+  const pendingFaculty = facultyStatus.filter(
+    (f) => !(f.isSubmitted ?? f.status === "SUBMITTED"),
+  );
 
   return (
     <div className="site-dashboard-container">
@@ -30,6 +33,7 @@ export const SiteDashboard = ({
       <AttendanceGraph
         trendsData={trendsData}
         selectedDays={selectedDays}
+        loading={loading}
         onDaysChange={onDaysChange}
       />
 
@@ -127,21 +131,28 @@ export const SiteDashboard = ({
                 <p>All faculty members have submitted their attendance registers for today!</p>
               </div>
             ) : (
-              pendingFaculty.slice(0, 5).map((fac) => (
-                <div key={fac._id || fac.email} className="pending-faculty-item">
-                  <div className="fac-avatar">{fac.name ? fac.name.charAt(0) : "F"}</div>
-                  <div className="fac-info">
-                    <span className="fac-name">{fac.name}</span>
-                    <span className="fac-class">{fac.assignedClass || "Class In-Charge"}</span>
+              pendingFaculty.slice(0, 5).map((fac) => {
+                const displayName = fac.facultyName || fac.name || "Faculty In-Charge";
+                const classLabel = fac.className || fac.assignedClass || "Class In-Charge";
+                return (
+                  <div key={fac.className || fac._id || fac.email} className="pending-faculty-item">
+                    <div className="fac-avatar">{displayName.charAt(0)}</div>
+                    <div className="fac-info">
+                      <span className="fac-name">{displayName}</span>
+                      <span className="fac-class">{classLabel}</span>
+                    </div>
+                    <button
+                      className="btn btn-outline btn-sm remind-btn"
+                      onClick={() =>
+                        onSendReminder &&
+                        onSendReminder(displayName === "Not Assigned" ? classLabel : displayName)
+                      }
+                    >
+                      <i className="fa-solid fa-bell"></i> Remind
+                    </button>
                   </div>
-                  <button
-                    className="btn btn-outline btn-sm remind-btn"
-                    onClick={() => onSendReminder && onSendReminder(fac.name)}
-                  >
-                    <i className="fa-solid fa-bell"></i> Remind
-                  </button>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </section>

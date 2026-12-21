@@ -21,6 +21,8 @@ const publicDir = path.resolve(__dirname, "../public");
 const app = express();
 const allowedOrigins = new Set([
   env.CLIENT_ORIGIN,
+  "https://ams.gkce-cse.in",
+  "http://ams.gkce-cse.in",
   "http://localhost:5173",
   "http://127.0.0.1:5173",
   "http://localhost:5174",

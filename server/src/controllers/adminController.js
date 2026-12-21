@@ -4,6 +4,7 @@ import NotificationLog from "../models/NotificationLog.js";
 import Student from "../models/Student.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { getSheetData, getSheetRows } from "../services/excelService.js";
+import { resolveClassAccess } from "../utils/classAccess.js";
 
 export const adminQuerySchema = z.object({
   body: z.object({}).optional(),
@@ -45,7 +46,12 @@ export const statistics = asyncHandler(async (req, res) => {
 
 export const absenteeHistory = asyncHandler(async (req, res) => {
   const filter = {};
-  if (req.query.className) filter.className = req.query.className;
+  const className = resolveClassAccess({
+    user: req.user,
+    requestedClassName: req.query.className,
+    requireClass: false,
+  });
+  if (className) filter.className = className;
 
   const submissions = await AttendanceSubmission.find(filter).sort({ date: -1 }).limit(100);
   const history = submissions.flatMap((submission) =>
@@ -63,19 +69,29 @@ export const absenteeHistory = asyncHandler(async (req, res) => {
 });
 
 export const sheetRows = asyncHandler(async (req, res) => {
-  if (!req.query.className || !req.query.date) {
+  const className = resolveClassAccess({
+    user: req.user,
+    requestedClassName: req.query.className,
+    requireClass: true,
+  });
+  if (!req.query.date) {
     const error = new Error("className and date are required");
     error.statusCode = 400;
     throw error;
   }
 
-  const sheetData = await getSheetData({ className: req.query.className, date: req.query.date });
+  const sheetData = await getSheetData({ className, date: req.query.date });
   res.json({ success: true, ...sheetData });
 });
 
 export const downloadReport = asyncHandler(async (req, res) => {
   const filter = {};
-  if (req.query.className) filter.className = req.query.className;
+  const className = resolveClassAccess({
+    user: req.user,
+    requestedClassName: req.query.className,
+    requireClass: false,
+  });
+  if (className) filter.className = className;
 
   const submissions = await AttendanceSubmission.find(filter).sort({ date: 1 });
   const lines = ["Date,Class,Roll No,Name,Status"];

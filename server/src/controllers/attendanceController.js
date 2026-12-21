@@ -2,7 +2,8 @@ import { z } from "zod";
 import AttendanceSubmission from "../models/AttendanceSubmission.js";
 import Student from "../models/Student.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
-import { buildClassName, buildSheetTitle, getMonthMeta, normalizeDate } from "../utils/dateUtils.js";
+import { buildSheetTitle, getMonthMeta, isAttendanceDateAllowed, normalizeDate } from "../utils/dateUtils.js";
+import { resolveClassAccess } from "../utils/classAccess.js";
 import { getMonthlySheetBuffer, getSheetData, updateDayColumn } from "../services/excelService.js";
 import { createAndSendAbsenceNotifications } from "../services/notificationService.js";
 import { logAudit } from "../services/auditService.js";
@@ -35,10 +36,14 @@ export const getAttendanceSchema = z.object({
 });
 
 export const getRegister = asyncHandler(async (req, res) => {
-  const className = req.query.className || buildClassName(req.user.assignedClass || {});
+  const className = resolveClassAccess({
+    user: req.user,
+    requestedClassName: req.query.className,
+    requireClass: false,
+  });
   const date = normalizeDate(req.query.date);
-  const submission = await AttendanceSubmission.findOne({ className, date });
-  const students = await Student.find({ className, isActive: true }).sort({ rollNo: 1 });
+  const submission = className ? await AttendanceSubmission.findOne({ className, date }) : null;
+  const students = className ? await Student.find({ className, isActive: true }).sort({ rollNo: 1 }) : [];
 
   res.json({
     success: true,
@@ -51,28 +56,24 @@ export const getRegister = asyncHandler(async (req, res) => {
 });
 
 export const getSheet = asyncHandler(async (req, res) => {
-  const className = req.query.className || buildClassName(req.user.assignedClass || {});
+  const className = resolveClassAccess({
+    user: req.user,
+    requestedClassName: req.query.className,
+    requireClass: true,
+  });
   const date = normalizeDate(req.query.date);
-
-  if (!className) {
-    const error = new Error("className is required");
-    error.statusCode = 400;
-    throw error;
-  }
 
   const sheetData = await getSheetData({ className, date });
   res.json({ success: true, ...sheetData });
 });
 
 export const downloadAttendanceSheet = asyncHandler(async (req, res) => {
-  const className = req.query.className || buildClassName(req.user.assignedClass || {});
+  const className = resolveClassAccess({
+    user: req.user,
+    requestedClassName: req.query.className,
+    requireClass: true,
+  });
   const date = normalizeDate(req.query.date);
-
-  if (!className) {
-    const error = new Error("className is required");
-    error.statusCode = 400;
-    throw error;
-  }
 
   const { monthName, year } = getMonthMeta(date);
   const sheetTitle = buildSheetTitle(className, date);
@@ -91,7 +92,16 @@ export const downloadAttendanceSheet = asyncHandler(async (req, res) => {
 
 export const submitAttendance = asyncHandler(async (req, res) => {
   const date = normalizeDate(req.body.date);
-  const className = req.body.className;
+  if (!isAttendanceDateAllowed(date)) {
+    const error = new Error("Attendance can only be marked for today or yesterday");
+    error.statusCode = 400;
+    throw error;
+  }
+  const className = resolveClassAccess({
+    user: req.user,
+    requestedClassName: req.body.className,
+    requireClass: true,
+  });
   const existing = await AttendanceSubmission.findOne({ className, date });
 
   if (existing) {

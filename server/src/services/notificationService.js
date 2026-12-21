@@ -1,7 +1,9 @@
 import mongoose from "mongoose";
 import NotificationLog from "../models/NotificationLog.js";
+import Student from "../models/Student.js";
 import { env } from "../config/env.js";
 import { sendWhatsAppMessage } from "./whatsappService.js";
+import { sendFcmMulticast } from "./fcmService.js";
 
 const nextRetry = () => new Date(Date.now() + 5 * 60 * 1000);
 
@@ -27,32 +29,100 @@ export const buildTrilingualAbsenceMessage = ({ studentName, rollNo, className, 
 };
 
 export const createAndSendAbsenceNotifications = async ({ absentees, submission, date }) => {
-  // If WhatsApp credentials are not configured, skip WhatsApp notification logging
-  if (!env.META_WHATSAPP_TOKEN || !env.META_PHONE_NUMBER_ID) {
-    return [];
-  }
-
+  const hasWhatsApp = Boolean(env.META_WHATSAPP_TOKEN && env.META_PHONE_NUMBER_ID);
   const results = [];
 
   for (const student of absentees) {
-    const message = buildTrilingualAbsenceMessage({
+    const className = student.className || submission.className || "Class";
+    const title = `Absence Alert • ${student.name}`;
+    const shortBody = `${student.name} (${student.rollNo}, ${className}) was marked ABSENT on ${date}.`;
+    const trilingualMessage = buildTrilingualAbsenceMessage({
       studentName: student.name,
       rollNo: student.rollNo,
-      className: student.className || submission.className || "Class",
+      className,
       date,
     });
 
+    // 1. Persist Parent App Notification + Dispatch Real-Time FCM Push
     try {
-      const log = await NotificationLog.create({
+      const fcmTokens = Array.isArray(student.parentFcmTokens)
+        ? student.parentFcmTokens.filter(Boolean)
+        : [];
+
+      const appLog = await NotificationLog.create({
         student: student._id,
         attendanceSubmission: submission._id,
         parentPhone: student.parentPhone,
-        message,
+        channel: fcmTokens.length > 0 ? "fcm" : "in_app",
+        title,
+        date,
+        className,
+        message: shortBody,
+        status: fcmTokens.length > 0 ? "pending" : "sent",
+        attempts: fcmTokens.length > 0 ? 0 : 1,
       });
 
-      results.push(await sendNotificationLog(log));
+      if (fcmTokens.length > 0) {
+        const pushResult = await sendFcmMulticast({
+          tokens: fcmTokens,
+          title,
+          body: shortBody,
+          data: {
+            type: "ABSENCE_ALERT",
+            notificationId: String(appLog._id),
+            studentId: String(student._id),
+            rollNo: student.rollNo,
+            className,
+            date,
+          },
+        });
+
+        if (pushResult.invalidTokens.length > 0) {
+          await Student.updateOne(
+            { _id: student._id },
+            { $pull: { parentFcmTokens: { $in: pushResult.invalidTokens } } },
+          );
+        }
+
+        if (!pushResult.configured) {
+          appLog.channel = "in_app";
+          appLog.status = "sent";
+          appLog.attempts = 1;
+        } else if (pushResult.successCount > 0) {
+          appLog.status = "sent";
+          appLog.attempts = 1;
+          appLog.providerMessageId = pushResult.messageId || "";
+        } else {
+          appLog.status = "failed";
+          appLog.attempts = 1;
+          appLog.lastError = pushResult.error || "FCM delivery failed";
+        }
+        await appLog.save();
+      }
+
+      results.push(appLog);
     } catch (err) {
-      console.warn(`Could not create notification log for student ${student.name}:`, err.message);
+      console.warn(`Could not create/send parent app notification for ${student.name}:`, err.message);
+    }
+
+    // 2. Optional Meta WhatsApp Business API delivery
+    if (hasWhatsApp) {
+      try {
+        const waLog = await NotificationLog.create({
+          student: student._id,
+          attendanceSubmission: submission._id,
+          parentPhone: student.parentPhone,
+          channel: "whatsapp",
+          title,
+          date,
+          className,
+          message: trilingualMessage,
+        });
+
+        results.push(await sendNotificationLog(waLog));
+      } catch (err) {
+        console.warn(`Could not create WhatsApp notification log for ${student.name}:`, err.message);
+      }
     }
   }
 
@@ -97,6 +167,7 @@ export const retryPendingNotifications = async () => {
 
   try {
     const logs = await NotificationLog.find({
+      channel: "whatsapp",
       status: "failed",
       attempts: { $lt: env.NOTIFICATION_RETRY_LIMIT },
       $or: [{ nextRetryAt: { $lte: new Date() } }, { nextRetryAt: { $exists: false } }],

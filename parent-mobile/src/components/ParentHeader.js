@@ -4,7 +4,11 @@ import { useLanguage } from "../context/LanguageContext.js";
 import { LanguageToggle } from "./LanguageToggle.js";
 import { theme } from "../config/theme.js";
 
-export const ParentHeader = ({ onLogout = () => {} }) => {
+export const ParentHeader = ({
+  onLogout = () => {},
+  unreadCount = 0,
+  onNotificationsPress = () => {},
+}) => {
   const { t, isTelugu } = useLanguage();
 
   const handleLogoutPress = () => {
@@ -33,6 +37,19 @@ export const ParentHeader = ({ onLogout = () => {} }) => {
       </View>
 
       <View style={styles.rightActions}>
+        <TouchableOpacity
+          style={styles.bellBtn}
+          onPress={onNotificationsPress}
+          activeOpacity={0.7}
+        >
+          <Text style={styles.bellIcon}>🔔</Text>
+          {unreadCount > 0 && (
+            <View style={styles.badge}>
+              <Text style={styles.badgeText}>{unreadCount > 9 ? "9+" : unreadCount}</Text>
+            </View>
+          )}
+        </TouchableOpacity>
+
         <LanguageToggle compact={true} />
 
         <TouchableOpacity
@@ -89,6 +106,37 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
+  },
+  bellBtn: {
+    position: "relative",
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: theme.colors.bgSurface,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: theme.colors.borderColor,
+  },
+  bellIcon: {
+    fontSize: 15,
+  },
+  badge: {
+    position: "absolute",
+    top: -4,
+    right: -4,
+    minWidth: 17,
+    height: 17,
+    borderRadius: 9,
+    backgroundColor: theme.colors.danger,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 4,
+  },
+  badgeText: {
+    color: theme.colors.white,
+    fontSize: 9,
+    fontWeight: "900",
   },
   logoutBtn: {
     flexDirection: "row",

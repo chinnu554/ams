@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import "./App.css";
 
 import { ROLES } from "./config/roles.js";
+import { apiUrl, parseJsonSafe } from "./config/api.js";
 import { Sidebar } from "./components/Sidebar/Sidebar.jsx";
 import { Header } from "./components/Header/Header.jsx";
 import { Footer } from "./components/Footer/Footer.jsx";
@@ -44,32 +45,36 @@ export function App() {
   const [selectedStudent, setSelectedStudent] = useState(null);
   const [trilingualNoticeModal, setTrilingualNoticeModal] = useState(null);
   const [toast, setToast] = useState(null);
+  const toastTimerRef = useRef(null);
 
   const activeRole = ROLES[activeRoleKey] || ROLES.principal;
 
   // Show Toast helper
-  const showToast = (msg, type = "success") => {
+  const showToast = useCallback((msg, type = "success") => {
     setToast({ msg, type });
-    setTimeout(() => setToast(null), 3500);
-  };
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(null), 3500);
+  }, []);
 
   // 1. Authenticate with role credentials
   const authenticateRole = useCallback(async (roleKey) => {
     const roleInfo = ROLES[roleKey] || ROLES.principal;
     try {
-      const res = await fetch("/api/auth/login", {
+      const res = await fetch(apiUrl("/api/auth/login"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: roleInfo.email, password: roleInfo.password }),
       });
-      const data = await res.json();
-      if (res.ok && data.token) {
+      const data = await parseJsonSafe(res);
+      if (res.ok && data?.token) {
         setToken(data.token);
         return data.token;
       }
+      setToken(null);
       return null;
     } catch (err) {
       console.error("Auth error:", err);
+      setToken(null);
       return null;
     }
   }, []);
@@ -89,36 +94,36 @@ export function App() {
 
       try {
         const [ovRes, deptRes, secRes, facRes, stuRes, trendRes] = await Promise.all([
-          fetch(`/api/dashboard/overview?department=${deptParam}&date=${selectedDate}`, { headers }),
-          fetch(`/api/dashboard/departments?date=${selectedDate}`, { headers }),
-          fetch(`/api/dashboard/sections?department=${deptParam}&date=${selectedDate}`, { headers }),
-          fetch(`/api/dashboard/faculty-status?date=${selectedDate}`, { headers }),
-          fetch(`/api/dashboard/students?department=${deptParam}`, { headers }),
-          fetch(`/api/dashboard/trends?department=${deptParam}&days=${trendDays}`, { headers }),
+          fetch(apiUrl(`/api/dashboard/overview?department=${deptParam}&date=${selectedDate}`), { headers }),
+          fetch(apiUrl(`/api/dashboard/departments?date=${selectedDate}`), { headers }),
+          fetch(apiUrl(`/api/dashboard/sections?department=${deptParam}&date=${selectedDate}`), { headers }),
+          fetch(apiUrl(`/api/dashboard/faculty-status?department=${deptParam}&date=${selectedDate}`), { headers }),
+          fetch(apiUrl(`/api/dashboard/students?department=${deptParam}&limit=500`), { headers }),
+          fetch(apiUrl(`/api/dashboard/trends?department=${deptParam}&days=${trendDays}&date=${selectedDate}`), { headers }),
         ]);
 
         if (ovRes.ok) {
-          const ovData = await ovRes.json();
-          setOverview(ovData.data);
+          const ovData = await parseJsonSafe(ovRes);
+          setOverview(ovData?.data || null);
         }
         if (deptRes.ok) {
-          const dData = await deptRes.json();
-          setDepartments(dData.departments || []);
+          const dData = await parseJsonSafe(deptRes);
+          setDepartments(dData?.departments || []);
         }
         if (secRes.ok) {
-          const sData = await secRes.json();
-          setSections(sData.sections || []);
+          const sData = await parseJsonSafe(secRes);
+          setSections(sData?.sections || []);
         }
         if (facRes.ok) {
-          const fcData = await facRes.json();
-          setFacultyStatus(fcData.facultyStatus || fcData.facultyList || []);
+          const fcData = await parseJsonSafe(facRes);
+          setFacultyStatus(fcData?.facultyList || fcData?.facultyStatus || []);
         }
         if (stuRes.ok) {
-          const stData = await stuRes.json();
-          setStudents(stData.students || []);
+          const stData = await parseJsonSafe(stuRes);
+          setStudents(stData?.students || []);
         }
         if (trendRes && trendRes.ok) {
-          const trData = await trendRes.json();
+          const trData = await parseJsonSafe(trendRes);
           setTrendsData(trData);
         }
       } catch (err) {
@@ -128,55 +133,61 @@ export function App() {
         setLoading(false);
       }
     },
-    [token, activeRole.department, selectedDepartment, selectedDate, trendDays],
+    [token, activeRole.department, selectedDepartment, selectedDate, trendDays, showToast],
   );
 
-  // Initial authentication & data load
+  // Authenticate only when activeRoleKey changes (or on initial mount)
   useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
     authenticateRole(activeRoleKey).then((newToken) => {
-      if (newToken) {
-        fetchData(newToken);
+      if (cancelled) return;
+      if (!newToken) {
+        setLoading(false);
+        showToast("Unable to authenticate with AMS server", "error");
       }
     });
-  }, [activeRoleKey, authenticateRole, fetchData]);
+    return () => {
+      cancelled = true;
+    };
+  }, [activeRoleKey, authenticateRole, showToast]);
 
-  // Refetch when date, department, or trend days filter changes
+  // Refetch when token or any filter changes
   useEffect(() => {
     if (token) {
       fetchData(token);
     }
-  }, [selectedDate, selectedDepartment, trendDays, fetchData, token]);
+  }, [token, fetchData]);
 
-  // Handle Role Change with instant token renewal & fetch
-  const handleRoleChange = async (e) => {
+  // Handle Role Change cleanly via activeRoleKey effect
+  const handleRoleChange = (e) => {
     const newKey = e.target.value;
-    setActiveRoleKey(newKey);
     const newRole = ROLES[newKey] || ROLES.principal;
-    if (newRole && newRole.department !== "ALL") {
+    setToken(null);
+    setActiveRoleKey(newKey);
+    if (newRole.department !== "ALL") {
       setSelectedDepartment(newRole.department);
     } else {
       setSelectedDepartment("ALL");
-    }
-    const newToken = await authenticateRole(newKey);
-    if (newToken) {
-      await fetchData(newToken);
     }
     showToast(`Switched view to ${newRole.name} (${newRole.roleTag})`);
   };
 
   // Open Student Details Modal
   const openStudentModal = async (studentId) => {
-    if (!token) return;
+    if (!token || !studentId) return;
     try {
-      const res = await fetch(`/api/dashboard/student/${studentId}`, {
+      const res = await fetch(apiUrl(`/api/dashboard/student/${studentId}`), {
         headers: { Authorization: `Bearer ${token}` },
       });
-      if (res.ok) {
-        const data = await res.json();
-        setSelectedStudent(data.student);
+      if (!res.ok) {
+        throw new Error("Failed to load student profile");
       }
+      const data = await parseJsonSafe(res);
+      setSelectedStudent(data?.student || null);
     } catch (err) {
       console.error("Student profile error:", err);
+      showToast(err.message || "Could not load student profile", "error");
     }
   };
 
@@ -184,7 +195,9 @@ export function App() {
   const openTrilingualNotice = (student) => {
     const studentName = student.name;
     const rollNo = student.rollNo;
-    const rate = student.attendanceRate !== undefined ? `${student.attendanceRate}%` : "Low";
+    const resolvedRate =
+      student.attendanceRate ?? student.percentage ?? student.overallStats?.percentage;
+    const rate = resolvedRate !== undefined ? `${resolvedRate}%` : "Low";
 
     const notice = {
       student,
@@ -196,52 +209,89 @@ export function App() {
   };
 
   // Copy notice text to clipboard
-  const handleCopyNotice = (text, lang) => {
-    navigator.clipboard.writeText(text);
-    showToast(`${lang} notice copied to clipboard!`);
+  const handleCopyNotice = async (text, lang) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(`${lang} notice copied to clipboard!`);
+    } catch {
+      showToast(`Unable to copy ${lang} notice automatically`, "error");
+    }
   };
 
-  // Export Excel
-  const handleExportExcel = () => {
+  // Shared authenticated binary download helper
+  const downloadAuthenticatedFile = async (url, fallbackFilename, errorMessage) => {
+    if (!token) {
+      showToast("Please wait for authentication to finish", "error");
+      return;
+    }
+    const res = await fetch(url, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      let msg = errorMessage;
+      try {
+        const errData = await res.json();
+        if (errData?.message) msg = errData.message;
+      } catch {
+        // ignore non-JSON error body
+      }
+      throw new Error(msg);
+    }
+    const blob = await res.blob();
+    const objectUrl = window.URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = objectUrl;
+    a.download = fallbackFilename;
+    document.body.appendChild(a);
+    a.click();
+    window.URL.revokeObjectURL(objectUrl);
+    document.body.removeChild(a);
+  };
+
+  // Export Excel (authenticated)
+  const handleExportExcel = async () => {
     const dept = activeRole.department !== "ALL" ? activeRole.department : selectedDepartment;
     const month = selectedDate.slice(0, 7);
-    window.open(`/api/dashboard/export/excel?department=${dept}&month=${month}`, "_blank");
-    showToast("Downloading GKCE Attendance Excel Sheet...");
+    try {
+      showToast("Preparing GKCE Attendance Excel Sheet...");
+      await downloadAuthenticatedFile(
+        apiUrl(`/api/dashboard/export/excel?department=${dept}&date=${selectedDate}&month=${month}`),
+        `GKCE_${dept === "ALL" ? "All_Departments" : dept}_${month}_Register.xlsx`,
+        "Failed to export Excel register",
+      );
+      showToast("GKCE Attendance Excel Sheet downloaded!");
+    } catch (err) {
+      console.error("Excel export error:", err);
+      showToast(err.message || "Error generating Excel register", "error");
+    }
   };
 
   // Export Word Document (.docx) for HODs & Deans
   const handleExportDocx = async (targetDept) => {
-    if (!token) return;
     const dept = targetDept || (activeRole.department !== "ALL" ? activeRole.department : selectedDepartment);
     try {
       showToast(`Generating Official Attendance Shortage Report (.docx) for ${dept}...`);
-      const res = await fetch(`/api/dashboard/export/docx?department=${dept}&threshold=75`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) throw new Error("Failed to export Word document");
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `GKCE_${dept}_Attendance_Shortage_Report.docx`;
-      document.body.appendChild(a);
-      a.click();
-      window.URL.revokeObjectURL(url);
-      document.body.removeChild(a);
+      await downloadAuthenticatedFile(
+        apiUrl(`/api/dashboard/export/docx?department=${dept}&threshold=75`),
+        `GKCE_${dept}_Attendance_Shortage_Report.docx`,
+        "Failed to export Word document",
+      );
       showToast(`Official Word Report for ${dept} downloaded successfully!`);
     } catch (err) {
       console.error("Docx export error:", err);
-      showToast("Error generating Word document", "error");
+      showToast(err.message || "Error generating Word document", "error");
     }
   };
 
   // Filtered Students
   const filteredStudents = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
+    if (!q) return students;
     return students.filter((s) => {
       return (
-        s.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        s.rollNo.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        s.className.toLowerCase().includes(searchQuery.toLowerCase())
+        (s.name || "").toLowerCase().includes(q) ||
+        (s.rollNo || "").toLowerCase().includes(q) ||
+        (s.className || "").toLowerCase().includes(q)
       );
     });
   }, [students, searchQuery]);
@@ -310,6 +360,7 @@ export function App() {
               facultyStatus={facultyStatus}
               trendsData={trendsData}
               selectedDays={trendDays}
+              loading={loading}
               onDaysChange={setTrendDays}
               onNavigateTab={setActiveTab}
               onSendReminder={(facName) => showToast(`Reminder sent to ${facName}`)}
@@ -330,6 +381,7 @@ export function App() {
               onOpenNotice={openTrilingualNotice}
               onViewStudent={openStudentModal}
               onNavigateTab={setActiveTab}
+              onToast={showToast}
             />
           )}
 

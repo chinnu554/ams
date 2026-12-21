@@ -81,14 +81,20 @@ export const TrilingualNoticeModal = ({
         </div>
 
         <div className="modal-footer">
-          <a
-            className="btn btn-success"
-            href={`https://wa.me/${whatsappPhone}?text=${encodeURIComponent(fullNoticeText)}`}
-            target="_blank"
-            rel="noreferrer"
-          >
-            <i className="fa-brands fa-whatsapp"></i> Open in WhatsApp
-          </a>
+          {whatsappPhone ? (
+            <a
+              className="btn btn-success"
+              href={`https://wa.me/${whatsappPhone}?text=${encodeURIComponent(fullNoticeText)}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <i className="fa-brands fa-whatsapp"></i> Open in WhatsApp
+            </a>
+          ) : (
+            <button className="btn btn-outline" disabled title="No parent phone number on file">
+              <i className="fa-brands fa-whatsapp"></i> No Parent Phone
+            </button>
+          )}
           <button className="btn btn-primary" onClick={onClose}>
             Done
           </button>

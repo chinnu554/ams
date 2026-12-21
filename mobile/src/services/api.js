@@ -1,20 +1,11 @@
-import { DEFAULT_API_URL, loadServerUrl } from "./session.js";
+import { DEFAULT_API_URL } from "./session.js";
 
-let activeBaseUrl = DEFAULT_API_URL;
+const LOCKED_BASE_URL = DEFAULT_API_URL.replace(/\/+$/, "");
 
-// Initialize base URL from AsyncStorage
-loadServerUrl().then((url) => {
-  if (url) activeBaseUrl = url.replace(/\/+$/, "");
-});
-
-export const setApiBaseUrl = (url) => {
-  activeBaseUrl = (url || DEFAULT_API_URL).trim().replace(/\/+$/, "");
-};
-
-export const getApiBaseUrl = () => activeBaseUrl;
+export const getApiBaseUrl = () => LOCKED_BASE_URL;
 
 const request = async (path, { method = "GET", token, body, timeoutMs = 12000 } = {}) => {
-  const url = `${activeBaseUrl}${path}`;
+  const url = `${LOCKED_BASE_URL}${path}`;
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -52,10 +43,10 @@ const request = async (path, { method = "GET", token, body, timeoutMs = 12000 } 
   } catch (error) {
     clearTimeout(timeoutId);
     if (error.name === "AbortError") {
-      throw new Error(`Connection timed out after ${timeoutMs / 1000}s. Verify server URL (${activeBaseUrl}).`);
+      throw new Error(`Connection timed out after ${timeoutMs / 1000}s. Verify server URL (${LOCKED_BASE_URL}).`);
     }
     if (error.message.includes("Network request failed") || error.message.includes("Failed to fetch")) {
-      throw new Error(`Cannot connect to server at ${activeBaseUrl}. Ensure the backend is running and reachable.`);
+      throw new Error(`Cannot connect to server at ${LOCKED_BASE_URL}. Ensure the backend is running and reachable.`);
     }
     throw error;
   }
@@ -68,8 +59,8 @@ const query = (params = {}) => {
 
 export const api = {
   // Health & connection check
-  checkHealth: async (customUrl) => {
-    const targetUrl = (customUrl || activeBaseUrl).replace(/\/+$/, "");
+  checkHealth: async () => {
+    const targetUrl = LOCKED_BASE_URL;
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 6000);
     const start = Date.now();

@@ -1,39 +1,15 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-const STORAGE_KEY_API_URL = "@gkce_parent_api_url";
-
-// Default local Wi-Fi endpoint on port 3000
-const DEFAULT_URL = (
-  process.env.EXPO_PUBLIC_API_URL || "http://192.168.137.110:3000"
-).replace(/\/$/, "");
-
-let cachedApiUrl = null;
+const LEGACY_STORAGE_KEY_API_URL = "@gkce_parent_api_url";
+const LOCKED_API_URL = "https://ams.gkce-cse.in";
 
 export const getApiUrl = async () => {
-  if (cachedApiUrl) return cachedApiUrl;
   try {
-    const saved = await AsyncStorage.getItem(STORAGE_KEY_API_URL);
-    if (saved && saved.trim()) {
-      cachedApiUrl = saved.trim().replace(/\/$/, "");
-      return cachedApiUrl;
-    }
+    await AsyncStorage.removeItem(LEGACY_STORAGE_KEY_API_URL);
   } catch {
-    // fallback
+    // ignore cleanup error
   }
-  cachedApiUrl = DEFAULT_URL;
-  return cachedApiUrl;
-};
-
-export const setCustomApiUrl = async (newUrl) => {
-  const cleaned = (newUrl || "").trim().replace(/\/$/, "");
-  if (!cleaned) {
-    await AsyncStorage.removeItem(STORAGE_KEY_API_URL);
-    cachedApiUrl = DEFAULT_URL;
-  } else {
-    await AsyncStorage.setItem(STORAGE_KEY_API_URL, cleaned);
-    cachedApiUrl = cleaned;
-  }
-  return cachedApiUrl;
+  return LOCKED_API_URL;
 };
 
 const request = async (endpoint, options = {}) => {
@@ -43,7 +19,6 @@ const request = async (endpoint, options = {}) => {
     "Content-Type": "application/json",
     "bypass-tunnel-reminder": "true",
     ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
-    ...(options.deviceId ? { "x-device-id": options.deviceId } : {}),
     ...(options.headers || {}),
   };
 
@@ -70,7 +45,7 @@ const request = async (endpoint, options = {}) => {
 
     if (err.message && err.message.includes("CLEARTEXT")) {
       const error = new Error(
-        "Android security blocked unencrypted HTTP communication. Please connect using the secure HTTPS server: https://gkce-ams-parent.loca.lt"
+        `Android security blocked unencrypted HTTP communication. Please ensure HTTPS is used (${LOCKED_API_URL}).`
       );
       error.isCleartext = true;
       throw error;
@@ -82,15 +57,24 @@ const request = async (endpoint, options = {}) => {
 
 export const parentApi = {
   getApiUrl,
-  setCustomApiUrl,
 
   /**
-   * Direct Parent Login with Username/Roll No, Phone, and Password
+   * Step 1: Verify Roll No + Parent Phone match + SIM check before password
    */
-  login: ({ username, phone, password, deviceId, deviceModel }) => {
+  verifyIdentity: ({ username, phone, simCheck }) => {
+    return request("/api/parent/auth/verify-identity", {
+      method: "POST",
+      body: { username, phone, simCheck },
+    });
+  },
+
+  /**
+   * Step 2: Parent Login with Roll No, Phone, Password, and SIM check
+   */
+  login: ({ username, phone, password, simCheck }) => {
     return request("/api/parent/auth/login", {
       method: "POST",
-      body: { username, phone, password, deviceId, deviceModel },
+      body: { username, phone, password, simCheck },
     });
   },
 
@@ -104,39 +88,79 @@ export const parentApi = {
     });
   },
 
-  verifyOtpAndBind: ({ phone, otp, deviceId, deviceModel }) => {
+  verifyOtpAndBind: ({ phone, otp }) => {
     return request("/api/parent/auth/verify-otp", {
       method: "POST",
-      body: { phone, otp, deviceId, deviceModel },
+      body: { phone, otp },
     });
   },
 
   /**
    * Get all registered wards for this parent
    */
-  getWards: (token, deviceId) => {
+  getWards: (token) => {
     return request("/api/parent/wards", {
       token,
-      deviceId,
     });
   },
 
   /**
    * Get complete attendance breakdown for a specific student
    */
-  getWardAttendance: (studentId, token, deviceId) => {
+  getWardAttendance: (studentId, token) => {
     return request(`/api/parent/attendance/${studentId}`, {
       token,
-      deviceId,
     });
   },
 
   /**
-   * Request device reset from admin/HOD
+   * Register FCM device push token for real-time absence notifications
    */
-  resetDevice: (studentId) => {
-    return request(`/api/parent/admin/reset-device/${studentId}`, {
+  registerPushToken: (fcmToken, token) => {
+    return request("/api/parent/notifications/register-token", {
       method: "POST",
+      token,
+      body: { fcmToken },
+    });
+  },
+
+  /**
+   * Unregister FCM device push token on logout
+   */
+  unregisterPushToken: (fcmToken, token) => {
+    return request("/api/parent/notifications/unregister-token", {
+      method: "POST",
+      token,
+      body: { fcmToken },
+    });
+  },
+
+  /**
+   * Fetch parent absence notification history & unread count
+   */
+  getNotifications: (token) => {
+    return request("/api/parent/notifications", {
+      token,
+    });
+  },
+
+  /**
+   * Mark a single notification as read
+   */
+  markNotificationRead: (id, token) => {
+    return request(`/api/parent/notifications/${id}/read`, {
+      method: "PATCH",
+      token,
+    });
+  },
+
+  /**
+   * Mark all notifications as read
+   */
+  markAllNotificationsRead: (token) => {
+    return request("/api/parent/notifications/read-all", {
+      method: "PATCH",
+      token,
     });
   },
 };

@@ -4,6 +4,7 @@ import "./AttendanceGraph.css";
 export const AttendanceGraph = ({
   trendsData,
   selectedDays = 14,
+  loading = false,
   onDaysChange,
 }) => {
   const [chartType, setChartType] = useState("area"); // 'area' | 'bar'
@@ -184,8 +185,12 @@ export const AttendanceGraph = ({
       <div className="chart-svg-container">
         {trends.length === 0 ? (
           <div className="chart-empty-state">
-            <i className="fa-solid fa-chart-simple fa-spin"></i>
-            <span>Loading time-series attendance records...</span>
+            <i className={`fa-solid ${loading ? "fa-chart-simple fa-spin" : "fa-chart-simple"}`}></i>
+            <span>
+              {loading
+                ? "Loading time-series attendance records..."
+                : "No time-series attendance records available for this selection."}
+            </span>
           </div>
         ) : (
           <div className="svg-wrapper">
@@ -302,9 +307,17 @@ export const AttendanceGraph = ({
 
                         {/* Transparent hover capture zone */}
                         <rect
-                          x={p.x - chartWidth / (points.length * 2)}
+                          x={
+                            points.length > 1
+                              ? p.x - chartWidth / ((points.length - 1) * 2)
+                              : padLeft
+                          }
                           y={padTop}
-                          width={chartWidth / points.length}
+                          width={
+                            points.length > 1
+                              ? chartWidth / (points.length - 1)
+                              : chartWidth
+                          }
                           height={chartHeight}
                           fill="transparent"
                           className="hover-capture-rect"
