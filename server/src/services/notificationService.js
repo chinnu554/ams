@@ -28,7 +28,12 @@ export const buildTrilingualAbsenceMessage = ({ studentName, rollNo, className, 
   ].join("\n");
 };
 
-export const createAndSendAbsenceNotifications = async ({ absentees, submission, date }) => {
+export const createAndSendAbsenceNotifications = async ({
+  absentees,
+  submission,
+  date,
+  recordedBy = "Class In-charge",
+}) => {
   const hasWhatsApp = Boolean(env.META_WHATSAPP_TOKEN && env.META_PHONE_NUMBER_ID);
   const results = [];
 
@@ -43,7 +48,7 @@ export const createAndSendAbsenceNotifications = async ({ absentees, submission,
       date,
     });
 
-    // 1. Persist Parent App Notification + Dispatch Real-Time FCM Push
+    // 1. Dispatch System Push Notification + Offline Sync Data via FCM
     try {
       const fcmTokens = Array.isArray(student.parentFcmTokens)
         ? student.parentFcmTokens.filter(Boolean)
@@ -68,12 +73,17 @@ export const createAndSendAbsenceNotifications = async ({ absentees, submission,
           title,
           body: shortBody,
           data: {
-            type: "ABSENCE_ALERT",
+            type: "ATTENDANCE_SYNC",
+            status: "A",
             notificationId: String(appLog._id),
             studentId: String(student._id),
             rollNo: student.rollNo,
+            studentName: student.name,
             className,
             date,
+            month: String(submission.month || ""),
+            year: String(submission.year || ""),
+            recordedBy,
           },
         });
 
@@ -127,6 +137,61 @@ export const createAndSendAbsenceNotifications = async ({ absentees, submission,
   }
 
   return results;
+};
+
+/**
+ * Sends silent high-priority FCM data payloads to Present students' parents
+ * so their offline 1-month mobile cache updates automatically without system alerts.
+ */
+export const sendPresentAttendanceSync = async ({
+  presentStudents = [],
+  submission,
+  date,
+  recordedBy = "Class In-charge",
+}) => {
+  let sentCount = 0;
+
+  for (const student of presentStudents) {
+    const fcmTokens = Array.isArray(student.parentFcmTokens)
+      ? student.parentFcmTokens.filter(Boolean)
+      : [];
+    if (fcmTokens.length === 0) continue;
+
+    const className = student.className || submission.className || "Class";
+    try {
+      const pushResult = await sendFcmMulticast({
+        tokens: fcmTokens,
+        silent: true,
+        data: {
+          type: "ATTENDANCE_SYNC",
+          status: "P",
+          studentId: String(student._id),
+          rollNo: student.rollNo,
+          studentName: student.name,
+          className,
+          date,
+          month: String(submission.month || ""),
+          year: String(submission.year || ""),
+          recordedBy,
+        },
+      });
+
+      if (pushResult.invalidTokens.length > 0) {
+        await Student.updateOne(
+          { _id: student._id },
+          { $pull: { parentFcmTokens: { $in: pushResult.invalidTokens } } },
+        );
+      }
+
+      if (pushResult.successCount > 0) {
+        sentCount++;
+      }
+    } catch (err) {
+      console.warn(`Could not send silent FCM sync for ${student.name}:`, err.message);
+    }
+  }
+
+  return sentCount;
 };
 
 export const sendNotificationLog = async (log) => {

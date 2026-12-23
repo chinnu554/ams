@@ -5,7 +5,10 @@ import { asyncHandler } from "../utils/asyncHandler.js";
 import { buildSheetTitle, getMonthMeta, isAttendanceDateAllowed, normalizeDate } from "../utils/dateUtils.js";
 import { resolveClassAccess } from "../utils/classAccess.js";
 import { getMonthlySheetBuffer, getSheetData, updateDayColumn } from "../services/excelService.js";
-import { createAndSendAbsenceNotifications } from "../services/notificationService.js";
+import {
+  createAndSendAbsenceNotifications,
+  sendPresentAttendanceSync,
+} from "../services/notificationService.js";
 import { logAudit } from "../services/auditService.js";
 
 export const submitAttendanceSchema = z.object({
@@ -144,7 +147,13 @@ export const submitAttendance = asyncHandler(async (req, res) => {
 
   const absentIds = new Set(entries.filter((entry) => entry.status === "A").map((entry) => String(entry.student)));
   const absentees = students.filter((student) => absentIds.has(String(student._id)));
-  const notifications = await createAndSendAbsenceNotifications({ absentees, submission, date });
+  const presentStudents = students.filter((student) => !absentIds.has(String(student._id)));
+  const recordedBy = req.user?.name || "Class In-charge";
+
+  const [notifications] = await Promise.all([
+    createAndSendAbsenceNotifications({ absentees, submission, date, recordedBy }),
+    sendPresentAttendanceSync({ presentStudents, submission, date, recordedBy }),
+  ]);
 
   await logAudit({
     actor: req.user._id,

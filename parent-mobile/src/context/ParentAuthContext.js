@@ -3,6 +3,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { parentApi } from "../services/parentApi.js";
 import { verifySimPresenceForPhone } from "../services/simService.js";
 import { registerForFcmNotificationsAsync } from "../services/notificationService.js";
+import { clearAllAttendanceCaches } from "../services/attendanceCacheService.js";
 
 const ParentAuthContext = createContext(null);
 
@@ -198,6 +199,7 @@ export const ParentAuthProvider = ({ children }) => {
       STORAGE_KEYS.WARDS,
       STORAGE_KEYS.SELECTED_WARD_ID,
     ]);
+    await clearAllAttendanceCaches();
   };
 
   return (

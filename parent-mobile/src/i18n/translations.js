@@ -135,6 +135,10 @@ export const translations = {
     cancel: "Cancel",
 
     // Common Actions
+    menu: "Menu",
+    languageLabel: "Language",
+    refreshData: "Refresh Attendance",
+    close: "Close",
     logout: "Log Out",
     logoutConfirmTitle: "Log Out?",
     logoutConfirmMessage: "Are you sure you want to log out of the parent portal?",
@@ -288,6 +292,10 @@ export const translations = {
     cancel: "రద్దు చేయండి",
 
     // Common Actions
+    menu: "మెనూ",
+    languageLabel: "భాష",
+    refreshData: "హాజరు అప్‌డేట్ చేయండి",
+    close: "మూసివేయి",
     logout: "లాగ్ అవుట్",
     logoutConfirmTitle: "లాగ్ అవుట్ చేయాలా?",
     logoutConfirmMessage: "మీరు ఖచ్చితంగా పోర్టల్ నుండి లాగ్ అవుట్ అవ్వాలనుకుంటున్నారా?",
@@ -441,6 +449,10 @@ export const translations = {
     cancel: "ரத்து செய்",
 
     // Common Actions
+    menu: "மெனு",
+    languageLabel: "மொழி",
+    refreshData: "வருகையைப் புதுப்பி",
+    close: "மூடு",
     logout: "வெளியேறு",
     logoutConfirmTitle: "வெளியேற வேண்டுமா?",
     logoutConfirmMessage: "நிச்சயமாக போர்ட்டலில் இருந்து வெளியேற விரும்புகிறீர்களா?",

@@ -479,12 +479,19 @@ export const getWardAttendance = asyncHandler(async (req, res) => {
   const recentAbsences = [];
   const monthlyMap = {};
   const dateMap = {};
+  const detailedDateMap = {};
 
   submissions.forEach((sub) => {
     const entry = sub.entries.find((e) => String(e.student) === String(student._id));
     if (entry) {
+      const recordedBy = sub.teacher ? sub.teacher.name : "Class In-charge";
       totalClasses++;
       dateMap[sub.date] = entry.status;
+      detailedDateMap[sub.date] = {
+        status: entry.status,
+        className: sub.className,
+        recordedBy,
+      };
 
       if (entry.status === "P") {
         classesAttended++;
@@ -492,7 +499,7 @@ export const getWardAttendance = asyncHandler(async (req, res) => {
         recentAbsences.push({
           date: sub.date,
           className: sub.className,
-          recordedBy: sub.teacher ? sub.teacher.name : "Class In-charge",
+          recordedBy,
         });
       }
 
@@ -560,6 +567,11 @@ export const getWardAttendance = asyncHandler(async (req, res) => {
     percent: m.total > 0 ? Math.round((m.attended / m.total) * 1000) / 10 : 0,
   }));
 
+  const activeMonthKey = new Date().toISOString().slice(0, 7);
+  const monthRecords = Object.fromEntries(
+    Object.entries(detailedDateMap).filter(([dateStr]) => dateStr.startsWith(`${activeMonthKey}-`)),
+  );
+
   res.json({
     success: true,
     student: {
@@ -584,6 +596,8 @@ export const getWardAttendance = asyncHandler(async (req, res) => {
       weeklyStrip,
       monthlyBreakdown,
       recentAbsences: recentAbsences.slice(0, 15),
+      activeMonthKey,
+      monthRecords,
     },
     contacts: {
       faculty: {

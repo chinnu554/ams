@@ -1,6 +1,7 @@
 import React from "react";
 import { View, StyleSheet, ActivityIndicator, Text, Image } from "react-native";
 import { StatusBar } from "expo-status-bar";
+import "./src/services/notificationService.js";
 import { theme } from "./src/config/theme.js";
 import { LanguageProvider, useLanguage } from "./src/context/LanguageContext.js";
 import { ParentAuthProvider, useParentAuth } from "./src/context/ParentAuthContext.js";

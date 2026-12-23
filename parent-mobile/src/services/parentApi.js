@@ -134,33 +134,4 @@ export const parentApi = {
       body: { fcmToken },
     });
   },
-
-  /**
-   * Fetch parent absence notification history & unread count
-   */
-  getNotifications: (token) => {
-    return request("/api/parent/notifications", {
-      token,
-    });
-  },
-
-  /**
-   * Mark a single notification as read
-   */
-  markNotificationRead: (id, token) => {
-    return request(`/api/parent/notifications/${id}/read`, {
-      method: "PATCH",
-      token,
-    });
-  },
-
-  /**
-   * Mark all notifications as read
-   */
-  markAllNotificationsRead: (token) => {
-    return request("/api/parent/notifications/read-all", {
-      method: "PATCH",
-      token,
-    });
-  },
 };

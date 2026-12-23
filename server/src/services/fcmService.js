@@ -67,9 +67,16 @@ const ensureFirebaseInitialized = () => {
 export const isFcmConfigured = () => ensureFirebaseInitialized();
 
 /**
- * Sends a push notification to one or more FCM registration tokens for a student.
+ * Sends a push notification (or silent data-only sync when silent=true)
+ * to one or more FCM registration tokens for a student.
  */
-export const sendFcmMulticast = async ({ tokens = [], title, body, data = {} }) => {
+export const sendFcmMulticast = async ({
+  tokens = [],
+  title,
+  body,
+  data = {},
+  silent = false,
+}) => {
   const uniqueTokens = [...new Set((tokens || []).map((t) => String(t || "").trim()).filter(Boolean))];
   if (uniqueTokens.length === 0) {
     return { configured: ensureFirebaseInitialized(), successCount: 0, failureCount: 0, invalidTokens: [], messageId: "" };
@@ -83,22 +90,29 @@ export const sendFcmMulticast = async ({ tokens = [], title, body, data = {} }) 
     Object.entries(data || {}).map(([k, v]) => [String(k), String(v ?? "")]),
   );
 
-  const response = await getMessaging().sendEachForMulticast({
+  const payload = {
     tokens: uniqueTokens,
-    notification: {
-      title,
-      body,
-    },
     data: stringData,
-    android: {
-      priority: "high",
-      notification: {
-        channelId: "absence-alerts",
-        sound: "default",
-        priority: "high",
-      },
-    },
-  });
+    android: silent
+      ? { priority: "high" }
+      : {
+          priority: "high",
+          notification: {
+            channelId: "absence-alerts",
+            sound: "default",
+            priority: "high",
+          },
+        },
+  };
+
+  if (!silent && (title || body)) {
+    payload.notification = {
+      title: title || "",
+      body: body || "",
+    };
+  }
+
+  const response = await getMessaging().sendEachForMulticast(payload);
 
   const invalidTokens = [];
   let firstMessageId = "";

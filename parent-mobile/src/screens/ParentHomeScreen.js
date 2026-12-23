@@ -7,14 +7,18 @@ import {
   RefreshControl,
   ActivityIndicator,
   Alert,
-  TouchableOpacity,
   AppState,
 } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { theme } from "../config/theme.js";
 import { useLanguage } from "../context/LanguageContext.js";
 import { useParentAuth } from "../context/ParentAuthContext.js";
 import { parentApi } from "../services/parentApi.js";
-import { subscribeToNotificationEvents } from "../services/notificationService.js";
+import { subscribeToAttendanceSyncEvents } from "../services/notificationService.js";
+import {
+  getCachedWardAttendance,
+  saveServerSnapshot,
+} from "../services/attendanceCacheService.js";
 
 // Components
 import { ParentHeader } from "../components/ParentHeader.js";
@@ -27,7 +31,21 @@ import { AbsenceHistoryList } from "../components/AbsenceHistoryList.js";
 import { ContactCard } from "../components/ContactCard.js";
 import { CollegeHelplineCard } from "../components/CollegeHelplineCard.js";
 import { DeviceSecurityNotice } from "../components/DeviceSecurityNotice.js";
-import { NotificationsModal } from "../components/NotificationsModal.js";
+
+const formatSyncTime = (isoString) => {
+  if (!isoString) return "";
+  try {
+    const dt = new Date(isoString);
+    return dt.toLocaleString([], {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return "";
+  }
+};
 
 export const ParentHomeScreen = () => {
   const { t, isTelugu } = useLanguage();
@@ -44,75 +62,88 @@ export const ParentHomeScreen = () => {
   const [refreshing, setRefreshing] = useState(false);
   const [attendanceData, setAttendanceData] = useState(null);
   const [contactsData, setContactsData] = useState({});
-  const [notifications, setNotifications] = useState([]);
-  const [unreadCount, setUnreadCount] = useState(0);
-  const [showNotificationsModal, setShowNotificationsModal] = useState(false);
-  const [loadingNotifications, setLoadingNotifications] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState("");
+  const [isOfflineFallback, setIsOfflineFallback] = useState(false);
 
-  const fetchNotifications = useCallback(async () => {
-    if (!parentToken) return;
-    try {
-      const res = await parentApi.getNotifications(parentToken);
-      if (res?.success) {
-        setNotifications(res.notifications || []);
-        setUnreadCount(res.unreadCount || 0);
-      }
-    } catch (err) {
-      console.warn("[ParentHome] Notifications fetch error:", err?.message || err);
+  const loadCachedIntoState = useCallback(async (wardId) => {
+    const cached = await getCachedWardAttendance(wardId);
+    if (cached?.attendance) {
+      setAttendanceData(cached.attendance);
+      setContactsData(cached.contacts || {});
+      setLastSyncedAt(cached.lastSyncedAt || "");
+      return cached;
     }
-  }, [parentToken]);
+    return null;
+  }, []);
 
   const fetchAttendance = useCallback(
-    async (wardId) => {
-      if (!wardId || !parentToken) return;
+    async (wardId, { showLoadingIfEmpty = true } = {}) => {
+      if (!wardId || !parentToken) {
+        setLoading(false);
+        setRefreshing(false);
+        return;
+      }
+
+      const existingCache = await loadCachedIntoState(wardId);
+      if (existingCache) {
+        setLoading(false);
+      } else if (showLoadingIfEmpty) {
+        setLoading(true);
+      }
+
       try {
         const response = await parentApi.getWardAttendance(wardId, parentToken);
         if (response.success) {
-          setAttendanceData(response.attendance);
-          setContactsData(response.contacts || {});
+          const saved = await saveServerSnapshot({
+            studentId: wardId,
+            attendance: response.attendance,
+            contacts: response.contacts || {},
+          });
+          setAttendanceData(saved?.attendance || response.attendance);
+          setContactsData(saved?.contacts || response.contacts || {});
+          setLastSyncedAt(saved?.lastSyncedAt || new Date().toISOString());
+          setIsOfflineFallback(false);
         }
       } catch (err) {
-        console.error("[ParentHome] Fetch error:", err);
-        Alert.alert(
-          isTelugu ? "సమాచారం లోడ్ కాలేదు" : "Unable to load attendance",
-          err.message
-        );
+        const fallbackCache = (await loadCachedIntoState(wardId)) || existingCache;
+        if (fallbackCache) {
+          setIsOfflineFallback(true);
+        } else {
+          console.warn("[ParentHome] Fetch error without cache:", err?.message || err);
+          Alert.alert(
+            isTelugu ? "సమాచారం లోడ్ కాలేదు" : "Unable to load attendance",
+            err.message,
+          );
+        }
       } finally {
         setLoading(false);
         setRefreshing(false);
       }
     },
-    [parentToken, isTelugu]
+    [parentToken, isTelugu, loadCachedIntoState],
   );
 
   useEffect(() => {
     if (selectedWard?.id) {
-      setLoading(true);
       fetchAttendance(selectedWard.id);
     }
   }, [selectedWard, fetchAttendance]);
 
+  // Listen for FCM push/data sync events and foreground resume
   useEffect(() => {
-    fetchNotifications();
-  }, [fetchNotifications]);
-
-  // Listen for incoming real-time push notifications and foreground app resume
-  useEffect(() => {
-    const unsubscribe = subscribeToNotificationEvents({
-      onReceive: () => {
-        fetchNotifications();
-        if (selectedWard?.id) fetchAttendance(selectedWard.id);
-      },
-      onRespond: () => {
-        fetchNotifications();
-        setShowNotificationsModal(true);
+    const unsubscribe = subscribeToAttendanceSyncEvents({
+      onSyncUpdate: (updatedCache) => {
+        if (updatedCache && String(updatedCache.studentId) === String(selectedWard?.id)) {
+          setAttendanceData(updatedCache.attendance);
+          setContactsData(updatedCache.contacts || {});
+          setLastSyncedAt(updatedCache.lastSyncedAt || "");
+        }
       },
     });
 
     const appStateSub = AppState.addEventListener("change", (nextState) => {
-      if (nextState === "active") {
-        fetchNotifications();
-        if (selectedWard?.id) fetchAttendance(selectedWard.id);
+      if (nextState === "active" && selectedWard?.id) {
+        fetchAttendance(selectedWard.id, { showLoadingIfEmpty: false });
       }
     });
 
@@ -120,59 +151,27 @@ export const ParentHomeScreen = () => {
       unsubscribe();
       appStateSub.remove();
     };
-  }, [fetchNotifications, fetchAttendance, selectedWard]);
-
-  const handleOpenNotifications = async () => {
-    setShowNotificationsModal(true);
-    setLoadingNotifications(true);
-    try {
-      await fetchNotifications();
-    } finally {
-      setLoadingNotifications(false);
-    }
-  };
-
-  const handleMarkNotificationRead = async (id) => {
-    if (!parentToken) return;
-    try {
-      const res = await parentApi.markNotificationRead(id, parentToken);
-      setNotifications((prev) =>
-        prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)),
-      );
-      if (res?.unreadCount !== undefined) setUnreadCount(res.unreadCount);
-    } catch {
-      // ignore
-    }
-  };
-
-  const handleMarkAllNotificationsRead = async () => {
-    if (!parentToken) return;
-    try {
-      await parentApi.markAllNotificationsRead(parentToken);
-      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
-      setUnreadCount(0);
-    } catch {
-      // ignore
-    }
-  };
+  }, [fetchAttendance, selectedWard]);
 
   const onRefresh = () => {
     setRefreshing(true);
-    fetchNotifications();
     if (selectedWard?.id) {
-      fetchAttendance(selectedWard.id);
+      fetchAttendance(selectedWard.id, { showLoadingIfEmpty: false });
     } else {
       setRefreshing(false);
     }
   };
 
+  const formattedSyncTime = formatSyncTime(lastSyncedAt);
+
   return (
     <View style={styles.container}>
-      {/* Top Header with Branding, Notifications Bell & Language Switcher */}
+      {/* Top Header with Menu Button */}
       <ParentHeader
         onLogout={logout}
-        unreadCount={unreadCount}
-        onNotificationsPress={handleOpenNotifications}
+        onRefreshPress={onRefresh}
+        parentPhone={parentProfile?.phone || selectedWard?.parentPhone}
+        selectedWardName={selectedWard?.name}
       />
 
       <ScrollView
@@ -195,24 +194,24 @@ export const ParentHomeScreen = () => {
           parentPhone={parentProfile?.phone || selectedWard?.parentPhone}
         />
 
-        {/* Unread Absence Alert Banner */}
-        {unreadCount > 0 && (
-          <TouchableOpacity
-            style={styles.alertBanner}
-            onPress={handleOpenNotifications}
-            activeOpacity={0.85}
-          >
-            <Text style={styles.alertBannerIcon}>📢</Text>
-            <View style={styles.alertBannerTextWrap}>
-              <Text style={styles.alertBannerTitle}>
-                {t("notificationsUnread", { count: unreadCount })}
-              </Text>
-              <Text style={styles.alertBannerSub} numberOfLines={1}>
-                {notifications[0]?.message || t("notificationsTapToView")}
-              </Text>
-            </View>
-            <Text style={styles.alertBannerCta}>View →</Text>
-          </TouchableOpacity>
+        {/* Subtle Sync / Offline Cache Status Pill */}
+        {Boolean(formattedSyncTime) && (
+          <View style={[styles.syncStrip, isOfflineFallback && styles.syncStripOffline]}>
+            <Ionicons
+              name={isOfflineFallback ? "cloud-offline-outline" : "cloud-done-outline"}
+              size={14}
+              color={isOfflineFallback ? theme.colors.warningText : theme.colors.successText}
+            />
+            <Text style={[styles.syncText, isOfflineFallback && styles.syncTextOffline]}>
+              {isOfflineFallback
+                ? isTelugu
+                  ? `ఆఫ్‌లైన్ సేవ్ చేసిన డేటా • చివరి అప్‌డేట్: ${formattedSyncTime}`
+                  : `Offline saved month data • Last synced: ${formattedSyncTime}`
+                : isTelugu
+                  ? `1 నెల హాజరు సేవ్ చేయబడింది • ${formattedSyncTime}`
+                  : `1-month data synced • ${formattedSyncTime}`}
+            </Text>
+          </View>
         )}
 
         {/* Loading Indicator */}
@@ -253,16 +252,6 @@ export const ParentHomeScreen = () => {
           </View>
         )}
       </ScrollView>
-
-      <NotificationsModal
-        visible={showNotificationsModal}
-        notifications={notifications}
-        unreadCount={unreadCount}
-        loading={loadingNotifications}
-        onMarkRead={handleMarkNotificationRead}
-        onMarkAllRead={handleMarkAllNotificationsRead}
-        onClose={() => setShowNotificationsModal(false)}
-      />
     </View>
   );
 };
@@ -274,6 +263,32 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingBottom: 40,
+  },
+  syncStrip: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: theme.colors.successBg,
+    borderColor: theme.colors.successBorder,
+    borderWidth: 1,
+    borderRadius: theme.borderRadius.md,
+    marginHorizontal: 16,
+    marginTop: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    gap: 8,
+  },
+  syncStripOffline: {
+    backgroundColor: theme.colors.warningBg,
+    borderColor: theme.colors.warningBorder,
+  },
+  syncText: {
+    flex: 1,
+    color: theme.colors.successText,
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  syncTextOffline: {
+    color: theme.colors.warningText,
   },
   loadingContainer: {
     paddingVertical: 80,
@@ -296,38 +311,5 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.base,
     textAlign: "center",
     lineHeight: 22,
-  },
-  alertBanner: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: theme.colors.dangerBg,
-    borderColor: theme.colors.dangerBorder,
-    borderWidth: 1,
-    borderRadius: theme.borderRadius.lg,
-    marginHorizontal: 16,
-    marginTop: 10,
-    padding: 12,
-    gap: 10,
-  },
-  alertBannerIcon: {
-    fontSize: 20,
-  },
-  alertBannerTextWrap: {
-    flex: 1,
-  },
-  alertBannerTitle: {
-    color: theme.colors.dangerText,
-    fontSize: theme.typography.xs,
-    fontWeight: "900",
-  },
-  alertBannerSub: {
-    color: theme.colors.textSecondary,
-    fontSize: 11,
-    marginTop: 2,
-  },
-  alertBannerCta: {
-    color: theme.colors.dangerText,
-    fontSize: 11,
-    fontWeight: "800",
   },
 });
