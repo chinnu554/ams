@@ -1,7 +1,8 @@
 import React from "react";
 import "./FacultyLog.css";
+import { TableSkeleton } from "../LoadingSkeleton/TableSkeleton.jsx";
 
-export const FacultyLog = ({ facultyStatus = [], selectedDate, onSendReminder }) => {
+export const FacultyLog = ({ facultyStatus = [], selectedDate, loading = false, onSendReminder }) => {
   return (
     <section className="content-card">
       <div className="content-card-header">
@@ -17,6 +18,9 @@ export const FacultyLog = ({ facultyStatus = [], selectedDate, onSendReminder })
       </div>
 
       <div className="table-responsive">
+        {loading && facultyStatus.length === 0 ? (
+          <TableSkeleton rows={5} cols={7} />
+        ) : (
         <table className="custom-table">
           <thead>
             <tr>
@@ -119,6 +123,7 @@ export const FacultyLog = ({ facultyStatus = [], selectedDate, onSendReminder })
             )}
           </tbody>
         </table>
+        )}
       </div>
     </section>
   );

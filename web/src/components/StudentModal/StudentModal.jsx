@@ -1,8 +1,38 @@
 import React from "react";
 import "./StudentModal.css";
 
-export const StudentModal = ({ student, onClose, onOpenNotice }) => {
-  if (!student) return null;
+export const StudentModal = ({ student, loading = false, onClose, onOpenNotice }) => {
+  if (!student && !loading) return null;
+
+  if (loading && !student) {
+    return (
+      <div className="modal-backdrop" onClick={onClose}>
+        <div className="modal-dialog" onClick={(e) => e.stopPropagation()} aria-busy="true">
+          <div className="modal-header">
+            <span className="modal-title">
+              <i className="fa-solid fa-user-graduate" style={{ color: "#2563eb", marginRight: "8px" }}></i>
+              Loading Student Dossier...
+            </span>
+            <button className="modal-close-btn" onClick={onClose}>
+              <i className="fa-solid fa-xmark"></i>
+            </button>
+          </div>
+          <div className="modal-body">
+            <div className="skeleton-stack">
+              <span className="skeleton skeleton-line lg" style={{ width: "60%" }}></span>
+              <span className="skeleton skeleton-line sm" style={{ width: "45%" }}></span>
+              <div className="modal-metrics-grid" style={{ marginTop: "12px" }}>
+                <span className="skeleton" style={{ height: "68px", borderRadius: "10px" }}></span>
+                <span className="skeleton" style={{ height: "68px", borderRadius: "10px" }}></span>
+                <span className="skeleton" style={{ height: "68px", borderRadius: "10px" }}></span>
+              </div>
+              <span className="skeleton" style={{ height: "120px", borderRadius: "10px", marginTop: "8px" }}></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const totalClasses = student.totalClasses ?? student.overallStats?.totalClasses ?? 0;
   const attendedClasses = student.attendedClasses ?? student.overallStats?.classesAttended ?? 0;

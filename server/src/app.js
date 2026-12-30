@@ -14,6 +14,7 @@ import dashboardRoutes from "./routes/dashboardRoutes.js";
 import parentRoutes from "./routes/parentRoutes.js";
 import { env } from "./config/env.js";
 import { errorHandler, notFoundHandler } from "./middleware/errorMiddleware.js";
+import { getFcmStatus } from "./services/fcmService.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.resolve(__dirname, "../public");
@@ -67,7 +68,11 @@ app.use(express.static(publicDir));
 app.use("/dashboard", express.static(publicDir));
 
 app.get("/health", (_req, res) => {
-  res.json({ status: "ok", service: "college-ams" });
+  res.json({
+    status: "ok",
+    service: "college-ams",
+    fcm: getFcmStatus(),
+  });
 });
 
 // API Routes

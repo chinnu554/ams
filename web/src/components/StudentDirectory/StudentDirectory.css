@@ -1,7 +1,35 @@
 .card-actions-group {
   display: flex;
   align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.directory-summary-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.dir-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--bg-surface-subtle);
+  color: var(--text-secondary);
+}
+
+.dir-pill.safe {
+  background: var(--success-light);
+  color: var(--success);
+}
+
+.dir-pill.danger {
+  background: var(--danger-light);
+  color: var(--danger);
 }
 
 .search-input-wrap {

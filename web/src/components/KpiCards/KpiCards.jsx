@@ -1,7 +1,29 @@
 import React from "react";
 import "./KpiCards.css";
 
-export const KpiCards = ({ overview }) => {
+export const KpiCards = ({ overview, loading = false }) => {
+  if (loading && !overview) {
+    return (
+      <section className="kpi-grid" aria-busy="true">
+        {[0, 1, 2].map((idx) => (
+          <div key={`kpi-skel-${idx}`} className="kpi-card">
+            <div className="kpi-header">
+              <span className="skeleton skeleton-line" style={{ width: "48%" }}></span>
+              <span className="skeleton skeleton-circle"></span>
+            </div>
+            <div className="kpi-main">
+              <span className="skeleton skeleton-line lg" style={{ width: "36%" }}></span>
+              <span className="skeleton skeleton-pill"></span>
+            </div>
+            <div className="kpi-footer">
+              <span className="skeleton skeleton-line sm" style={{ width: "55%" }}></span>
+            </div>
+          </div>
+        ))}
+      </section>
+    );
+  }
+
   return (
     <section className="kpi-grid">
       {/* Card 1: Today Attendance Rate */}

@@ -2,75 +2,75 @@ import React from "react";
 import "./SiteDashboard.css";
 import { KpiCards } from "../KpiCards/KpiCards.jsx";
 import { AttendanceGraph } from "../AttendanceGraph/AttendanceGraph.jsx";
+import { ListSkeleton } from "../LoadingSkeleton/TableSkeleton.jsx";
 
 export const SiteDashboard = ({
-  activeRole,
   selectedDate,
   overview,
   departments = [],
-  sections = [],
   facultyStatus = [],
   trendsData,
   selectedDays = 14,
   loading = false,
   onDaysChange,
+  onInspectDepartment,
   onNavigateTab,
   onSendReminder,
-  onExportExcel,
-  onExportDocx,
-  onViewStudent,
 }) => {
   const pendingFaculty = facultyStatus.filter(
     (f) => !(f.isSubmitted ?? f.status === "SUBMITTED"),
   );
+  const submittedFaculty = facultyStatus.filter((f) =>
+    Boolean(f.isSubmitted ?? f.status === "SUBMITTED"),
+  );
 
   return (
     <div className="site-dashboard-container">
-      {/* 1. Executive 3-Card KPI Summary (Only on Site Dashboard) */}
-      <KpiCards overview={overview} />
+      {/* 1. 3-Card Summary */}
+      <KpiCards overview={overview} loading={loading} />
 
-      {/* 2. Interactive Time-Series Attendance History Graph */}
-      <AttendanceGraph
-        trendsData={trendsData}
-        selectedDays={selectedDays}
-        loading={loading}
-        onDaysChange={onDaysChange}
-      />
-
-      {/* 3. Operational Performance & Compliance Grid */}
+      {/* 2. Quick Operational Overview: Departments + Today's Registers */}
       <div className="dashboard-grid-dual">
-        {/* Left Column: Department Performance Summary */}
+        {/* Left: Departments */}
         <section className="white-section-card">
           <div className="section-card-header">
             <div>
-              <h3 className="section-card-title">
-                <i className="fa-solid fa-building-columns" style={{ color: "#2563eb", marginRight: "8px" }}></i>
-                Department Attendance Snapshot
-              </h3>
-              <p className="section-card-desc">Real-time daily percentage and student strength</p>
+              <h2 className="section-card-title">
+                <i className="fa-solid fa-building-columns" style={{ color: "var(--primary)", marginRight: "8px" }}></i>
+                Departments
+              </h2>
+              <p className="section-card-desc">Click any branch to inspect classes and shortages</p>
             </div>
             <button
+              type="button"
               className="btn btn-outline btn-sm"
-              onClick={() => onNavigateTab && onNavigateTab("departments")}
+              onClick={() => onNavigateTab && onNavigateTab("classes")}
             >
-              View All
+              All Classes
             </button>
           </div>
 
           <div className="dept-summary-list">
-            {departments.length === 0 ? (
+            {loading && departments.length === 0 ? (
+              <ListSkeleton rows={4} />
+            ) : departments.length === 0 ? (
               <div className="empty-state-mini">
                 <i className="fa-solid fa-inbox"></i>
-                <span>No department data available.</span>
+                <span>No department data for {selectedDate}.</span>
               </div>
             ) : (
-              departments.slice(0, 5).map((dept) => {
+              departments.map((dept) => {
                 const isGood = dept.todayAttendanceRate >= 75;
                 const isMed = dept.todayAttendanceRate >= 60 && dept.todayAttendanceRate < 75;
                 const rateColor = isGood ? "#059669" : isMed ? "#d97706" : "#dc2626";
 
                 return (
-                  <div key={dept.code} className="dept-summary-row">
+                  <button
+                    type="button"
+                    key={dept.code}
+                    className="dept-summary-row clickable"
+                    onClick={() => onInspectDepartment && onInspectDepartment(dept.code)}
+                  >
                     <div className="dept-badge-box">{dept.code}</div>
                     <div className="dept-info-box">
                       <div className="dept-name-line">
@@ -82,58 +82,69 @@ export const SiteDashboard = ({
                       <div className="dept-sub-line">
                         <span>{dept.totalStudents} Students</span>
                         <span>•</span>
-                        <span>{dept.submittedSections}/{dept.totalSections} Sections Marked</span>
+                        <span>
+                          {dept.submittedSections}/{dept.totalSections} Classes Marked
+                        </span>
                       </div>
                       <div className="mini-progress-track">
                         <div
                           className="mini-progress-fill"
                           style={{
-                            width: `${Math.min(100, Math.max(8, dept.todayAttendanceRate))}%`,
+                            width: `${Math.min(100, Math.max(4, dept.todayAttendanceRate))}%`,
                             backgroundColor: rateColor,
                           }}
                         ></div>
                       </div>
                     </div>
-                  </div>
+                    <i className="fa-solid fa-chevron-right row-chevron"></i>
+                  </button>
                 );
               })
             )}
           </div>
         </section>
 
-        {/* Right Column: Faculty Submission Monitor */}
+        {/* Right: Today's Register Submissions */}
         <section className="white-section-card">
           <div className="section-card-header">
             <div>
-              <h3 className="section-card-title">
-                <i className="fa-solid fa-user-clock" style={{ color: "#7c3aed", marginRight: "8px" }}></i>
-                Today's Submission Status
-              </h3>
+              <h2 className="section-card-title">
+                <i className="fa-solid fa-user-clock" style={{ color: "var(--purple)", marginRight: "8px" }}></i>
+                Register Status ({selectedDate})
+              </h2>
               <p className="section-card-desc">
-                {pendingFaculty.length} pending register submissions for {selectedDate}
+                {submittedFaculty.length} submitted • {pendingFaculty.length} pending
               </p>
             </div>
             <button
+              type="button"
               className="btn btn-outline btn-sm"
               onClick={() => onNavigateTab && onNavigateTab("faculty")}
             >
-              View Log
+              Full Log
             </button>
           </div>
 
           <div className="pending-faculty-list">
-            {pendingFaculty.length === 0 ? (
+            {loading && facultyStatus.length === 0 ? (
+              <ListSkeleton rows={4} />
+            ) : facultyStatus.length === 0 ? (
+              <div className="empty-state-mini">
+                <i className="fa-solid fa-chalkboard-user"></i>
+                <span>No classes found for the selected filter.</span>
+              </div>
+            ) : pendingFaculty.length === 0 ? (
               <div className="all-submitted-state">
                 <div className="all-submitted-icon">
                   <i className="fa-solid fa-circle-check"></i>
                 </div>
-                <h4>100% Submission Completed</h4>
-                <p>All faculty members have submitted their attendance registers for today!</p>
+                <h4>All Registers Submitted</h4>
+                <p>Every assigned class has submitted attendance for {selectedDate}.</p>
               </div>
             ) : (
               pendingFaculty.slice(0, 5).map((fac) => {
                 const displayName = fac.facultyName || fac.name || "Faculty In-Charge";
-                const classLabel = fac.className || fac.assignedClass || "Class In-Charge";
+                const classLabel = fac.className || fac.assignedClass || "Class";
                 return (
                   <div key={fac.className || fac._id || fac.email} className="pending-faculty-item">
                     <div className="fac-avatar">{displayName.charAt(0)}</div>
@@ -142,6 +153,7 @@ export const SiteDashboard = ({
                       <span className="fac-class">{classLabel}</span>
                     </div>
                     <button
+                      type="button"
                       className="btn btn-outline btn-sm remind-btn"
                       onClick={() =>
                         onSendReminder &&
@@ -158,22 +170,13 @@ export const SiteDashboard = ({
         </section>
       </div>
 
-      {/* 4. Quick Action Toolbar */}
-      <div className="dashboard-quick-actions">
-        <button className="btn btn-primary" onClick={onExportDocx}>
-          <i className="fa-solid fa-file-word"></i> Download Shortage Report (.docx)
-        </button>
-        <button className="btn btn-outline" onClick={onExportExcel}>
-          <i className="fa-solid fa-file-excel"></i> Export Monthly Excel
-        </button>
-        <button className="btn btn-outline" onClick={() => onNavigateTab && onNavigateTab("branches")}>
-          <i className="fa-solid fa-code-branch"></i> Branch Defaulters Hub
-        </button>
-        <button className="btn btn-outline" onClick={() => onNavigateTab && onNavigateTab("directory")}>
-          <i className="fa-solid fa-address-book"></i> Student Directory
-        </button>
-      </div>
+      {/* 3. Attendance Trend Graph */}
+      <AttendanceGraph
+        trendsData={trendsData}
+        selectedDays={selectedDays}
+        loading={loading}
+        onDaysChange={onDaysChange}
+      />
     </div>
   );
 };
-export default SiteDashboard;

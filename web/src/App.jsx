@@ -6,12 +6,8 @@ import { apiUrl, parseJsonSafe } from "./config/api.js";
 import { Sidebar } from "./components/Sidebar/Sidebar.jsx";
 import { Header } from "./components/Header/Header.jsx";
 import { Footer } from "./components/Footer/Footer.jsx";
-import { ScopeBanner } from "./components/ScopeBanner/ScopeBanner.jsx";
-import { TabsNav } from "./components/TabsNav/TabsNav.jsx";
 import { SiteDashboard } from "./components/SiteDashboard/SiteDashboard.jsx";
-import { BranchExplorer } from "./components/BranchExplorer/BranchExplorer.jsx";
-import { DepartmentComparison } from "./components/DepartmentComparison/DepartmentComparison.jsx";
-import { SectionMatrix } from "./components/SectionMatrix/SectionMatrix.jsx";
+import { ClassesHub } from "./components/ClassesHub/ClassesHub.jsx";
 import { FacultyLog } from "./components/FacultyLog/FacultyLog.jsx";
 import { StudentDirectory } from "./components/StudentDirectory/StudentDirectory.jsx";
 import { StudentModal } from "./components/StudentModal/StudentModal.jsx";
@@ -24,7 +20,8 @@ export function App() {
   const [activeRoleKey, setActiveRoleKey] = useState("principal");
   const [selectedDate, setSelectedDate] = useState(getTodayDateStr());
   const [selectedDepartment, setSelectedDepartment] = useState("ALL");
-  const [activeTab, setActiveTab] = useState("site_dashboard");
+  const [selectedClassFilter, setSelectedClassFilter] = useState("ALL");
+  const [activeTab, setActiveTab] = useState("overview");
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
   // Data States
@@ -43,20 +40,19 @@ export function App() {
 
   // Modals & Feedback
   const [selectedStudent, setSelectedStudent] = useState(null);
+  const [studentLoading, setStudentLoading] = useState(false);
   const [trilingualNoticeModal, setTrilingualNoticeModal] = useState(null);
   const [toast, setToast] = useState(null);
   const toastTimerRef = useRef(null);
 
   const activeRole = ROLES[activeRoleKey] || ROLES.principal;
 
-  // Show Toast helper
   const showToast = useCallback((msg, type = "success") => {
     setToast({ msg, type });
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     toastTimerRef.current = setTimeout(() => setToast(null), 3500);
   }, []);
 
-  // 1. Authenticate with role credentials
   const authenticateRole = useCallback(async (roleKey) => {
     const roleInfo = ROLES[roleKey] || ROLES.principal;
     try {
@@ -79,7 +75,6 @@ export function App() {
     }
   }, []);
 
-  // 2. Fetch Dashboard Data
   const fetchData = useCallback(
     async (authToken) => {
       const t = authToken || token;
@@ -136,7 +131,6 @@ export function App() {
     [token, activeRole.department, selectedDepartment, selectedDate, trendDays, showToast],
   );
 
-  // Authenticate only when activeRoleKey changes (or on initial mount)
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -152,46 +146,40 @@ export function App() {
     };
   }, [activeRoleKey, authenticateRole, showToast]);
 
-  // Refetch when token or any filter changes
   useEffect(() => {
     if (token) {
       fetchData(token);
     }
   }, [token, fetchData]);
 
-  // Handle Role Change cleanly via activeRoleKey effect
   const handleRoleChange = (e) => {
     const newKey = e.target.value;
     const newRole = ROLES[newKey] || ROLES.principal;
     setToken(null);
     setActiveRoleKey(newKey);
-    if (newRole.department !== "ALL") {
-      setSelectedDepartment(newRole.department);
-    } else {
-      setSelectedDepartment("ALL");
-    }
+    setSelectedClassFilter("ALL");
+    setSelectedDepartment(newRole.department !== "ALL" ? newRole.department : "ALL");
     showToast(`Switched view to ${newRole.name} (${newRole.roleTag})`);
   };
 
-  // Open Student Details Modal
   const openStudentModal = async (studentId) => {
     if (!token || !studentId) return;
+    setStudentLoading(true);
     try {
       const res = await fetch(apiUrl(`/api/dashboard/student/${studentId}`), {
         headers: { Authorization: `Bearer ${token}` },
       });
-      if (!res.ok) {
-        throw new Error("Failed to load student profile");
-      }
+      if (!res.ok) throw new Error("Failed to load student profile");
       const data = await parseJsonSafe(res);
       setSelectedStudent(data?.student || null);
     } catch (err) {
       console.error("Student profile error:", err);
       showToast(err.message || "Could not load student profile", "error");
+    } finally {
+      setStudentLoading(false);
     }
   };
 
-  // Generate Trilingual Absence Notice
   const openTrilingualNotice = (student) => {
     const studentName = student.name;
     const rollNo = student.rollNo;
@@ -199,16 +187,14 @@ export function App() {
       student.attendanceRate ?? student.percentage ?? student.overallStats?.percentage;
     const rate = resolvedRate !== undefined ? `${resolvedRate}%` : "Low";
 
-    const notice = {
+    setTrilingualNoticeModal({
       student,
       english: `Dear Parent, GKCE Attendance Alert: Your ward ${studentName} (Roll No: ${rollNo}) has an attendance of ${rate}, which is below the mandatory 75% threshold. Please ensure regular attendance to avoid semester condonation / exam detention. Regards, Principal GKCE.`,
       telugu: `ప్రియమైన తల్లిదండ్రులకు, GKCE హాజరు హెచ్చరిక: మీ కుమార్తె/కుమారుడు ${studentName} (రోల్ నెం: ${rollNo}) ప్రస్తుత హాజరు ${rate} గా ఉంది. పరీక్షలకు అనుమతించబడటానికి 75% కనీస హాజరు తప్పనిసరి. దయచేసి శ్రద్ధ తీసుకోండి. - ప్రిన్సిపాల్, GKCE సుళ్ళూరుపేట.`,
       tamil: `அன்பான பெற்றோரே, GKCE வருகைப் பதிவு அறிவிப்பு: உங்கள் பிள்ளை ${studentName} (பதிவு எண்: ${rollNo}) வருகை விகிதம் ${rate} ஆக உள்ளது. தேர்வெழுத குறைந்தபட்சம் 75% வருகை கட்டாயம். வழக்கமான வருகையை உறுதிப்படுத்தவும். - முதல்வர், GKCE.`,
-    };
-    setTrilingualNoticeModal(notice);
+    });
   };
 
-  // Copy notice text to clipboard
   const handleCopyNotice = async (text, lang) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -218,7 +204,6 @@ export function App() {
     }
   };
 
-  // Shared authenticated binary download helper
   const downloadAuthenticatedFile = async (url, fallbackFilename, errorMessage) => {
     if (!token) {
       showToast("Please wait for authentication to finish", "error");
@@ -248,7 +233,6 @@ export function App() {
     document.body.removeChild(a);
   };
 
-  // Export Excel (authenticated)
   const handleExportExcel = async () => {
     const dept = activeRole.department !== "ALL" ? activeRole.department : selectedDepartment;
     const month = selectedDate.slice(0, 7);
@@ -266,7 +250,6 @@ export function App() {
     }
   };
 
-  // Export Word Document (.docx) for HODs & Deans
   const handleExportDocx = async (targetDept) => {
     const dept = targetDept || (activeRole.department !== "ALL" ? activeRole.department : selectedDepartment);
     try {
@@ -283,42 +266,46 @@ export function App() {
     }
   };
 
-  // Filtered Students
+  const allClasses = useMemo(() => {
+    const set = new Set(students.map((s) => s.className).filter(Boolean));
+    return [...set].sort();
+  }, [students]);
+
   const filteredStudents = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
-    if (!q) return students;
     return students.filter((s) => {
+      if (selectedClassFilter !== "ALL" && s.className !== selectedClassFilter) return false;
+      if (!q) return true;
       return (
         (s.name || "").toLowerCase().includes(q) ||
         (s.rollNo || "").toLowerCase().includes(q) ||
         (s.className || "").toLowerCase().includes(q)
       );
     });
-  }, [students, searchQuery]);
+  }, [students, selectedClassFilter, searchQuery]);
 
   return (
     <div className="app-layout">
-      {/* Toast Feedback */}
       <Toast toast={toast} />
 
-      {/* White Sidebar */}
       <Sidebar
         activeTab={activeTab}
         onTabChange={setActiveTab}
         activeRole={activeRole}
         overview={overview}
-        departmentsCount={departments.length}
-        sectionsCount={sections.length}
-        facultyCount={facultyStatus.length}
-        studentsCount={students.length}
         isOpen={isSidebarOpen}
         onClose={() => setIsSidebarOpen(false)}
       />
 
-      {/* Main Area */}
       <div className="app-main-area">
-        {/* Header */}
         <Header
+          activeTab={activeTab}
+          activeRole={activeRole}
+          selectedDepartment={selectedDepartment}
+          onDepartmentChange={(dept) => {
+            setSelectedDepartment(dept);
+            setSelectedClassFilter("ALL");
+          }}
           selectedDate={selectedDate}
           onDateChange={setSelectedDate}
           activeRoleKey={activeRoleKey}
@@ -330,112 +317,86 @@ export function App() {
           onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)}
         />
 
-        {/* Main Content */}
         <main className="main-content">
-          {/* Scope Banner */}
-          <ScopeBanner
-            activeRole={activeRole}
-            selectedDepartment={selectedDepartment}
-            onDepartmentChange={setSelectedDepartment}
-          />
+          <div key={activeTab} className="view-enter">
+            {activeTab === "overview" && (
+              <SiteDashboard
+                selectedDate={selectedDate}
+                overview={overview}
+                departments={departments}
+                facultyStatus={facultyStatus}
+                trendsData={trendsData}
+                selectedDays={trendDays}
+                loading={loading}
+                onDaysChange={setTrendDays}
+                onInspectDepartment={(deptCode) => {
+                  setSelectedDepartment(deptCode);
+                  setActiveTab("classes");
+                }}
+                onNavigateTab={setActiveTab}
+                onSendReminder={(facName) => showToast(`Reminder sent to ${facName}`)}
+              />
+            )}
 
-          {/* Tab Navigation Pill Bar */}
-          <TabsNav
-            activeTab={activeTab}
-            onTabChange={setActiveTab}
-            departmentsCount={departments.length}
-            sectionsCount={sections.length}
-            facultyCount={facultyStatus.length}
-            studentsCount={students.length}
-          />
+            {activeTab === "classes" && (
+              <ClassesHub
+                token={token}
+                activeRole={activeRole}
+                selectedDepartment={selectedDepartment}
+                onDepartmentChange={(dept) => {
+                  setSelectedDepartment(dept);
+                  setSelectedClassFilter("ALL");
+                }}
+                selectedDate={selectedDate}
+                departments={departments}
+                sections={sections}
+                loading={loading}
+                onViewRoster={(className) => {
+                  setSelectedClassFilter(className || "ALL");
+                  setSearchQuery("");
+                  setActiveTab("students");
+                }}
+                onOpenNotice={openTrilingualNotice}
+                onViewStudent={openStudentModal}
+                onExportDocx={handleExportDocx}
+                onToast={showToast}
+              />
+            )}
 
-          {/* Tab 0: Site Dashboard (Main Executive View) */}
-          {activeTab === "site_dashboard" && (
-            <SiteDashboard
-              activeRole={activeRole}
-              selectedDate={selectedDate}
-              overview={overview}
-              departments={departments}
-              sections={sections}
-              facultyStatus={facultyStatus}
-              trendsData={trendsData}
-              selectedDays={trendDays}
-              loading={loading}
-              onDaysChange={setTrendDays}
-              onNavigateTab={setActiveTab}
-              onSendReminder={(facName) => showToast(`Reminder sent to ${facName}`)}
-              onExportExcel={handleExportExcel}
-              onExportDocx={() => handleExportDocx()}
-              onViewStudent={openStudentModal}
-            />
-          )}
+            {activeTab === "students" && (
+              <StudentDirectory
+                students={filteredStudents}
+                allClasses={allClasses}
+                selectedClass={selectedClassFilter}
+                onClassChange={setSelectedClassFilter}
+                searchQuery={searchQuery}
+                onSearchChange={setSearchQuery}
+                loading={loading}
+                onViewStudent={openStudentModal}
+              />
+            )}
 
-          {/* Tab 1: Dedicated Branch Intelligence */}
-          {activeTab === "branches" && (
-            <BranchExplorer
-              token={token}
-              activeRole={activeRole}
-              selectedBranch={selectedDepartment !== "ALL" ? selectedDepartment : "CSE"}
-              onSelectBranch={setSelectedDepartment}
-              selectedDate={selectedDate}
-              onOpenNotice={openTrilingualNotice}
-              onViewStudent={openStudentModal}
-              onNavigateTab={setActiveTab}
-              onToast={showToast}
-            />
-          )}
-
-          {/* Tab 2: Department Comparison */}
-          {activeTab === "departments" && (
-            <DepartmentComparison
-              departments={departments}
-              onInspectDept={(deptCode) => {
-                setSelectedDepartment(deptCode);
-                setActiveTab("branches");
-              }}
-            />
-          )}
-
-          {/* Tab 2: Classes & Sections Matrix */}
-          {activeTab === "sections" && (
-            <SectionMatrix
-              sections={sections}
-              selectedDate={selectedDate}
-              onViewRoster={(className) => {
-                setSearchQuery(className);
-                setActiveTab("directory");
-              }}
-            />
-          )}
-
-          {/* Tab 3: Faculty Submission Log */}
-          {activeTab === "faculty" && (
-            <FacultyLog
-              facultyStatus={facultyStatus}
-              selectedDate={selectedDate}
-              onSendReminder={(facName) => showToast(`Reminder sent to ${facName}`)}
-            />
-          )}
-
-          {/* Tab 4: Student Directory Lookup */}
-          {activeTab === "directory" && (
-            <StudentDirectory
-              students={filteredStudents}
-              searchQuery={searchQuery}
-              onSearchChange={setSearchQuery}
-              onViewStudent={openStudentModal}
-            />
-          )}
+            {activeTab === "faculty" && (
+              <FacultyLog
+                facultyStatus={facultyStatus}
+                selectedDate={selectedDate}
+                loading={loading}
+                onSendReminder={(facName) => showToast(`Reminder sent to ${facName}`)}
+              />
+            )}
+          </div>
         </main>
 
-        {/* Footer */}
         <Footer />
       </div>
 
-      {/* Modals */}
       <StudentModal
         student={selectedStudent}
-        onClose={() => setSelectedStudent(null)}
+        loading={studentLoading}
+        onClose={() => {
+          setSelectedStudent(null);
+          setStudentLoading(false);
+        }}
         onOpenNotice={openTrilingualNotice}
       />
 

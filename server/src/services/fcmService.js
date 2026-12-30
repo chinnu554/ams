@@ -6,11 +6,28 @@ import { env } from "../config/env.js";
 
 let initAttempted = false;
 let fcmReady = false;
+let fcmProjectId = "";
+let fcmInitError = "";
 
 const INVALID_TOKEN_CODES = new Set([
   "messaging/registration-token-not-registered",
   "messaging/invalid-registration-token",
 ]);
+
+const parseServiceAccountJson = (rawValue) => {
+  let cleaned = String(rawValue || "").trim();
+  if (
+    (cleaned.startsWith("'") && cleaned.endsWith("'")) ||
+    (cleaned.startsWith('"') && cleaned.endsWith('"'))
+  ) {
+    cleaned = cleaned.slice(1, -1).trim();
+  }
+  const parsed = JSON.parse(cleaned);
+  if (parsed && typeof parsed.private_key === "string") {
+    parsed.private_key = parsed.private_key.replace(/\\n/g, "\n");
+  }
+  return parsed;
+};
 
 /**
  * Lazily initializes Firebase Admin SDK from env JSON or service account file.
@@ -24,7 +41,7 @@ const ensureFirebaseInitialized = () => {
     let serviceAccount = null;
 
     if (env.FIREBASE_SERVICE_ACCOUNT_JSON && env.FIREBASE_SERVICE_ACCOUNT_JSON.trim()) {
-      serviceAccount = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON);
+      serviceAccount = parseServiceAccountJson(env.FIREBASE_SERVICE_ACCOUNT_JSON);
     } else {
       const candidatePaths = [
         env.FIREBASE_SERVICE_ACCOUNT_PATH,
@@ -35,13 +52,14 @@ const ensureFirebaseInitialized = () => {
       for (const candidate of candidatePaths) {
         const resolvedPath = path.resolve(process.cwd(), candidate);
         if (fs.existsSync(resolvedPath)) {
-          serviceAccount = JSON.parse(fs.readFileSync(resolvedPath, "utf8"));
+          serviceAccount = parseServiceAccountJson(fs.readFileSync(resolvedPath, "utf8"));
           break;
         }
       }
     }
 
     if (!serviceAccount) {
+      fcmInitError = "Missing FIREBASE_SERVICE_ACCOUNT_JSON env var or service account file";
       console.warn(
         `[FCM] Service account not found at "${env.FIREBASE_SERVICE_ACCOUNT_PATH}". Push delivery is disabled until provided.`,
       );
@@ -55,16 +73,28 @@ const ensureFirebaseInitialized = () => {
       });
     }
     fcmReady = true;
-    console.log(`[FCM] Firebase Admin initialized for project "${serviceAccount.project_id}"`);
+    fcmProjectId = serviceAccount.project_id || "";
+    fcmInitError = "";
+    console.log(`[FCM] Firebase Admin initialized for project "${fcmProjectId}"`);
     return true;
   } catch (err) {
-    console.error("[FCM] Failed to initialize Firebase Admin:", err.message);
+    fcmInitError = err.message || "Firebase Admin initialization failed";
+    console.error("[FCM] Failed to initialize Firebase Admin:", fcmInitError);
     fcmReady = false;
     return false;
   }
 };
 
 export const isFcmConfigured = () => ensureFirebaseInitialized();
+
+export const getFcmStatus = () => {
+  const configured = ensureFirebaseInitialized();
+  return {
+    configured,
+    ...(configured && fcmProjectId ? { projectId: fcmProjectId } : {}),
+    ...(!configured && fcmInitError ? { reason: fcmInitError } : {}),
+  };
+};
 
 /**
  * Sends a push notification (or silent data-only sync when silent=true)

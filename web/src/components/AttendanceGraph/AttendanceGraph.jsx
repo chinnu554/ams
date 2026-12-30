@@ -183,14 +183,23 @@ export const AttendanceGraph = ({
 
       {/* Interactive SVG Chart Container */}
       <div className="chart-svg-container">
-        {trends.length === 0 ? (
+        {loading && trends.length === 0 ? (
+          <div className="chart-skeleton-wrap" aria-busy="true">
+            <div style={{ display: "flex", alignItems: "flex-end", gap: "12px", height: "160px", width: "100%", padding: "12px 24px" }}>
+              {[42, 68, 55, 82, 74, 90, 64, 78, 86, 72].map((h, i) => (
+                <span
+                  key={`bar-skel-${i}`}
+                  className="skeleton"
+                  style={{ flex: 1, height: `${h}%`, borderRadius: "8px 8px 4px 4px" }}
+                ></span>
+              ))}
+            </div>
+            <span className="skeleton skeleton-line sm" style={{ width: "220px", marginTop: "10px" }}></span>
+          </div>
+        ) : trends.length === 0 ? (
           <div className="chart-empty-state">
-            <i className={`fa-solid ${loading ? "fa-chart-simple fa-spin" : "fa-chart-simple"}`}></i>
-            <span>
-              {loading
-                ? "Loading time-series attendance records..."
-                : "No time-series attendance records available for this selection."}
-            </span>
+            <i className="fa-solid fa-chart-simple"></i>
+            <span>No time-series attendance records available for this selection.</span>
           </div>
         ) : (
           <div className="svg-wrapper">

@@ -1,7 +1,8 @@
 import React from "react";
 import "./SectionMatrix.css";
+import { TableSkeleton } from "../LoadingSkeleton/TableSkeleton.jsx";
 
-export const SectionMatrix = ({ sections = [], selectedDate, onViewRoster }) => {
+export const SectionMatrix = ({ sections = [], selectedDate, loading = false, onViewRoster }) => {
   return (
     <section className="content-card">
       <div className="content-card-header">
@@ -17,6 +18,9 @@ export const SectionMatrix = ({ sections = [], selectedDate, onViewRoster }) => 
       </div>
 
       <div className="table-responsive">
+        {loading && sections.length === 0 ? (
+          <TableSkeleton rows={4} cols={7} />
+        ) : (
         <table className="custom-table">
           <thead>
             <tr>
@@ -118,6 +122,7 @@ export const SectionMatrix = ({ sections = [], selectedDate, onViewRoster }) => 
             )}
           </tbody>
         </table>
+        )}
       </div>
     </section>
   );
